@@ -1,5 +1,6 @@
 import { LanguageError } from "./errors.js";
 import {
+  ESCAPABLE_KEYWORDS,
   KEYWORDS,
   SINGLE_CHAR_TOKENS,
   THREE_CHAR_TOKENS,
@@ -30,10 +31,15 @@ export function decodeEscape(source: string, backslashIdx: number, lineNumber: n
   }
   if (backslashIdx + 1 >= source.length || source[backslashIdx + 1] === "\n") {
     throw new LanguageError(
-      "Incomplete escape sequence at end of line. Supported: \\n, \\t, \\\\, \\\", \\', \\[, \\], \\;, \\<--",
+      "Incomplete escape sequence at end of line. Supported: \\n, \\t, \\\\, \\\", \\', \\[, \\], \\;, \\<--, or \\<keyword> (like \\for, \\union).",
       lineNumber,
       "Lexer",
     );
+  }
+  const restAfterSlash = source.slice(backslashIdx + 1);
+  const wordMatch = /^[A-Za-z][A-Za-z0-9]*/.exec(restAfterSlash);
+  if (wordMatch && ESCAPABLE_KEYWORDS.has(wordMatch[0])) {
+    return { text: wordMatch[0], consumed: 1 + wordMatch[0].length };
   }
   const next = source[backslashIdx + 1];
   if (next === "n") return { text: "\n", consumed: 2 };
@@ -45,7 +51,7 @@ export function decodeEscape(source: string, backslashIdx: number, lineNumber: n
   if (next === "]") return { text: "]", consumed: 2 };
   if (next === ";") return { text: ";", consumed: 2 };
   throw new LanguageError(
-    `Unknown escape sequence '\\${next}'. Supported: \\n, \\t, \\\\, \\", \\', \\[, \\], \\;, \\<--`,
+    `Unknown escape sequence '\\${next}'. Supported: \\n, \\t, \\\\, \\", \\', \\[, \\], \\;, \\<--, or \\<keyword> (like \\for, \\union).`,
     lineNumber,
     "Lexer",
   );

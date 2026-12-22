@@ -174,7 +174,7 @@
   max-height: 600px;
   overflow-y: auto;
   background-color: #0f172a;
-  color: #f1f5f9;
+  color: #ffffff;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   font-size: 0.9rem;
   line-height: 1.55;
@@ -182,12 +182,19 @@
   border-bottom-right-radius: 0.375rem;
 }
 
+.output-panel .text-body-secondary,
+.output-placeholder {
+  color: #e2e8f0 !important;
+}
+
 .output-line {
+  color: #ffffff;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
 .output-input-row {
+  color: #ffffff;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -201,7 +208,7 @@
   border: 1px solid #38bdf8;
   border-radius: 4px;
   background-color: #1e293b;
-  color: #f8fafc;
+  color: #ffffff;
   font-family: inherit;
   font-size: inherit;
   outline: none;

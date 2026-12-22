@@ -194,7 +194,7 @@
             <span id="runner-badge" class="badge text-bg-light border fw-normal">Idle</span>
           </div>
           <div class="card-body output-panel flex-grow-1" id="output-area" aria-live="polite">
-            <p class="text-body-secondary small mb-0">Program output and input prompts appear here.</p>
+            <p class="output-placeholder small mb-0">Program output and input prompts appear here.</p>
           </div>
         </section>
       </div>
@@ -415,7 +415,9 @@
               remote <code>.ars</code> file.</li>
             <li><strong>Escape Characters &amp; Multiple Assignment:</strong> <code>\n</code>, <code>\t</code>,
               <code>\\</code>, <code>\"</code>, <code>\'</code>, <code>\[</code>, <code>\]</code>, <code>\;</code>,
-              and <code>\&lt;--</code> work in strings and <code>put</code>/<code>get</code> text.
+              <code>\&lt;--</code>, and <code>\&lt;keyword&gt;</code> (like <code>\union</code>, <code>\for</code>,
+              <code>\else</code>, <code>\fail</code>, <code>\as</code>, <code>\until</code>) work in strings and
+              <code>put</code>/<code>get</code> text so keywords print literally without acting as keywords.
               <code>a, b = b, a</code> evaluates the entire right side before assigning.</li>
             <li><strong>Error Handling:</strong> Use <code>try { ... } fail if error do { ... }</code> (or one-line
               <code>try ... fail if error do ...</code>; mixed forms work too). The reserved word <code>error</code>

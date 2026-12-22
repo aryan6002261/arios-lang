@@ -268,7 +268,7 @@ function clearOutput(placeholderText: string): void {
   outputArea.replaceChildren();
   if (placeholderText) {
     const p = document.createElement("p");
-    p.className = "text-body-secondary small mb-0";
+    p.className = "output-placeholder small mb-0";
     p.textContent = placeholderText;
     outputArea.appendChild(p);
   }
@@ -916,11 +916,6 @@ helperInput.addEventListener("keydown", (event: KeyboardEvent) => {
     event.preventDefault();
     renderHelperMatches(helperInput.value);
   }
-});
-document.querySelectorAll('[data-bs-toggle="offcanvas"][data-bs-target="#helper-offcanvas"]').forEach((btn) => {
-  btn.addEventListener("click", () => {
-    getHelperOffcanvas().toggle();
-  });
 });
 
 // Wire Bootstrap dismissible alerts

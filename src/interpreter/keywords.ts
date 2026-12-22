@@ -58,6 +58,24 @@ export const KEYWORDS: Record<string, KeywordSpec> = {
 
 export const UNSUPPORTED_KEYWORDS = new Set<string>(["def", "class"]);
 
+// Keywords that can be escaped with a backslash (e.g. \union, \for, \else)
+// inside put, get, and strings so they are printed as literal text.
+// Note: single-letter "n" is intentionally omitted so \n stays a newline.
+export const ESCAPABLE_KEYWORDS = new Set<string>([
+  ...Object.keys(KEYWORDS),
+  "from", "to", "until", "add", "remove", "replace", "swap", "find", "count",
+  "clear", "first", "last", "empty", "slice", "step", "take", "each", "where",
+  "give", "flatten", "transpose", "column", "unique", "join", "split", "zip",
+  "any", "all", "even", "odd", "prime", "between", "gcd", "factorial", "digits",
+  "of", "at", "with", "by", "as", "length", "sum", "average", "smallest",
+  "largest", "absolute", "value", "sort", "sorted", "reverse", "reversed",
+  "numbers", "random", "integer", "decimal", "text", "truth", "number", "round",
+  "places", "place", "square", "root", "squared", "new", "set", "list",
+  "dictionary", "union", "intersection", "difference", "symmetric", "subset",
+  "superset", "disjoint", "keys", "values", "pairs", "otherwise", "merge",
+  "u",
+]);
+
 export const THREE_CHAR_TOKENS: Record<string, TokenType> = {
   "//=": "COMPOUND_ASSIGN",
   "**=": "COMPOUND_ASSIGN",

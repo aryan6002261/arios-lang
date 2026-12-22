@@ -73,6 +73,33 @@ print(s)
     expect(badPut.error?.stage).toBe("Lexer");
   });
 
+  it("allows backslash-escaping keywords in put, get, and strings, but not as variable names", async () => {
+    const r = await run(`
+put use \\union and \\for here
+put hello \\else world \\fail safe
+put \\not a newline: line1\\nline2
+s = "words: \\union, \\for, \\try, \\then"
+print(s)
+`, { onInput: async () => "ok" });
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output).toEqual([
+      "use union and for here",
+      "hello else world fail safe",
+      "not a newline: line1\nline2",
+      "words: union, for, try, then",
+    ]);
+
+    const getRes = await run("get enter \\as value \\until ready: [ans]\nprint(ans)", {
+      onInput: async () => "yes",
+    });
+    expect(getRes.ok, getRes.error?.message).toBe(true);
+    expect(getRes.output).toEqual(["yes"]);
+
+    const varEsc = await run("\\for = 5");
+    expect(varEsc.ok).toBe(false);
+    expect(varEsc.error?.stage).toBe("Lexer");
+  });
+
   it("starts <-- comments only at line start or after whitespace", async () => {
     const r = await run(`
 x = 1 <-- trailing comment -->

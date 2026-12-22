@@ -53,6 +53,12 @@ export function renderHighlightedCode(src: string, layer: HTMLElement): void {
 
     const ch = src[i];
     if (ch === "\\" && i + 1 < src.length && src[i + 1] !== "\n") {
+      const kwMatch = /^[A-Za-z][A-Za-z0-9]*/.exec(src.slice(i + 1));
+      if (kwMatch && HIGHLIGHT_KEYWORDS.has(kwMatch[0])) {
+        appendToken(frag, `\\${kwMatch[0]}`, "tok-str");
+        i += 1 + kwMatch[0].length;
+        continue;
+      }
       appendToken(frag, src.slice(i, i + 2), "tok-op");
       i += 2;
       continue;
