@@ -1,21 +1,11 @@
-export const HIGHLIGHT_KEYWORDS = new Set<string>([
-  "True", "False", "if", "then", "else", "return", "while", "for", "from", "to", "do",
-  "stop", "skip", "put", "get", "until", "try", "fail", "error", "in", "import", "delete",
-  "and", "or", "not", "xor", "nand", "nor", "xnor", "is",
-  "add", "remove", "replace", "swap", "find", "count", "clear", "first", "last", "empty",
-  "slice", "step", "take", "each", "where", "give", "flatten", "transpose", "column",
-  "unique", "join", "split", "zip", "any", "all", "even", "odd", "prime", "between",
-  "gcd", "factorial", "digits", "of", "at", "with", "by", "as",
-  "length", "sum", "average", "smallest", "largest", "absolute", "value",
-  "sort", "sorted", "reverse", "reversed", "numbers", "random", "integer", "number",
-  "round", "places", "place", "square", "root", "squared",
-  "new", "set", "list", "dictionary", "union", "intersection", "difference", "symmetric",
-  "subset", "superset", "disjoint", "keys", "values", "pairs", "otherwise", "merge",
-]);
+import { BUILTIN_SHORTCUT_NAMES, HIGHLIGHT_KEYWORDS } from "../shared/keywordRegistry.js";
+
+export { HIGHLIGHT_KEYWORDS };
 
 export const HIGHLIGHT_BUILTINS = new Set<string>([
-  "int", "float", "str", "bool", "min", "max", "abs", "input", "print",
-  "len", "append", "sort", "reverse", "sum", "avg", "range", "randint", "random",
+  "int", "float", "str", "bool", "min", "max", "abs", "input",
+  "len", "append", "avg", "range", "randint",
+  ...BUILTIN_SHORTCUT_NAMES,
 ]);
 
 function appendToken(frag: DocumentFragment, text: string, className: string): void {

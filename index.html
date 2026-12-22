@@ -29,7 +29,19 @@
           Examples:
         </label>
         <select id="example-select" class="form-select form-select-sm example-select">
-          <optgroup label="Working Examples (Arios v11)">
+          <optgroup label="Working Examples (Arios v12)">
+            <option value="wordCounter">Word Counter (split, set of, dict, try)</option>
+            <option value="gradeBook">Grade Book (dict, comprehension, find all)</option>
+            <option value="gridWork">Grid Work (new grid, transpose, flatten)</option>
+            <option value="primesAndSets">Primes and Sets</option>
+            <option value="interactiveAgeLoop">Interactive Age Loop (get, until, goto)</option>
+            <option value="shuffleAndChoose">Shuffle &amp; Choose Game</option>
+            <option value="v12ListsGrids">v12 Lists &amp; Grids Keywords</option>
+            <option value="v12Text">v12 Text Keywords</option>
+            <option value="v12Numbers">v12 Number Keywords &amp; Constants</option>
+            <option value="v12FlowTypes">v12 Decisions, Types, nothing &amp; raise</option>
+            <option value="v12OutputTime">v12 Table, Inline put, Time &amp; wait</option>
+            <option value="v12GotoJump">v12 Jump &amp; Goto</option>
             <option value="v11Showcase">Arios v11 Showcase (brackets, sets, dicts)</option>
             <option value="setsDemo">Sets: union (u), intersection (n), checks</option>
             <option value="dictsDemo">Dictionaries: add, replace, find all, merge</option>
@@ -60,9 +72,22 @@
             <option value="funcOneline">One-line functions</option>
             <option value="funcMultiline">Multiline functions &amp; scope</option>
             <option value="basics">Basics (values &amp; copy)</option>
-            <option value="importTemplateDemo">Import: public/libraries/template.ars</option>
+            <option value="importTemplateDemo">Import: template.ars (libraries folder)</option>
           </optgroup>
           <optgroup label="Failing Examples (Error Demos)">
+            <option value="errKeywordName">Fail: reserved keyword as a name</option>
+            <option value="errNumStartName">Fail: name starting with a number</option>
+            <option value="errOldSkipFirst">Fail: removed 'skip first' (use 'drop first')</option>
+            <option value="errOldValueOf">Fail: removed 'value of' (use 'look up')</option>
+            <option value="errAllAmbiguous">Fail: ambiguous 'all' keyword</option>
+            <option value="errMixedSort">Fail: sorting mixed numbers and text</option>
+            <option value="errRandomItemEmpty">Fail: random item of empty list</option>
+            <option value="errWaitTooLong">Fail: wait longer than 60 seconds</option>
+            <option value="errUnknownLabel">Fail: unknown label (did you mean?)</option>
+            <option value="errDupLabel">Fail: duplicate jump label</option>
+            <option value="errJumpIntoBlock">Fail: jump into another block</option>
+            <option value="errJumpCrossFn">Fail: jump across functions</option>
+            <option value="errRaiseError">Fail: uncaught raise error</option>
             <option value="errBareVar">Fail: bare variable in keyword phrase</option>
             <option value="errSingleBracketList">Fail: single brackets for list in phrase</option>
             <option value="errSetIndex">Fail: indexing a set (no positions)</option>
@@ -276,7 +301,7 @@
                   <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v4</span></td>
                   <td class="pe-3">Loops with <code>do</code>, <code>a++</code>/<code>a--</code>, unary
                     <code>+a</code>/<code>-a</code>, <code>xor nand nor xnor</code>, bitwise
-                    <code>&amp;&amp; || ^</code>, integer booleans via <code>BOOL_MODE</code>, reference sections.</td>
+                    <code>&amp;&amp; || ^</code>, integer booleans (True is 1, False is 0), reference sections.</td>
                 </tr>
                 <tr>
                   <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v5</span></td>
@@ -318,12 +343,12 @@
                   <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v10</span></td>
                   <td class="pe-3">Converted to strict <strong>TypeScript</strong> + <strong>Vite</strong> + bundled
                     <strong>Bootstrap 5</strong> (no CDN links, no <code>any</code>), modular interpreter files,
-                    <code>public/libraries/</code>, <code>404.html</code>, favicon, CORS-aware import errors, and Vercel
+                    the libraries folder, <code>404.html</code>, favicon, CORS-aware import errors, and Vercel
                     config. Replaced error-handling syntax with <code>try { ... } fail if error do { ... }</code>
                     (also one-line &amp; mixed forms).</td>
                 </tr>
                 <tr>
-                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v11</span></td>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v11</span></td>
                   <td class="pe-3"><strong>Bracket rule</strong> for keyword phrases (<code>add 5 to [nums]</code>,
                     <code>[[1, 2, 3]]</code> for list literals, <code>did you mean [x]?</code> hints);
                     <strong>English built-in forms</strong> (<code>length of</code>, <code>sum of</code>,
@@ -339,6 +364,31 @@
                     rule-based <strong>Help Bot</strong> offcanvas with &ldquo;did you mean&rdquo; error tips; and 3
                     new tutorial lessons (28 total).</td>
                 </tr>
+                <tr>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v12</span></td>
+                  <td class="pe-3"><strong>Single keyword registry &amp; strict naming rules</strong> (every keyword
+                    reserved except <code>n</code> and <code>u</code>; clear errors for keywords, starting numbers, and
+                    invalid characters); renamed <code>skip first</code> &rarr; <code>drop first</code> and
+                    <code>value of</code> &rarr; <code>look up</code>; added deep <code>copy of</code>; new
+                    <strong>list/grid</strong> keywords (<code>shuffle</code>, <code>shuffled</code>,
+                    <code>random item of</code>, <code>combine</code>, <code>add every item of</code>,
+                    <code>chunk</code>, <code>rotate</code>, <code>move</code>, <code>descending</code>,
+                    <code>find first</code>, <code>new list of size</code>, <code>new grid</code>, <code>row</code>,
+                    <code>size of</code>, <code>product/median/most common/running total</code>);
+                    <strong>text</strong> keywords (<code>uppercase</code>, <code>lowercase</code>,
+                    <code>trimmed</code>, <code>words/characters/lines of</code>,
+                    <code>starts with/ends with/contains</code>, <code>is palindrome</code>);
+                    <strong>number</strong> keywords &amp; constants (<code>floor/ceiling/sign/log</code>,
+                    <code>percent of</code>, <code>is divisible by/positive/negative/whole</code>, <code>lcm of</code>,
+                    <code>sum of digits of</code>, <code>binary of</code>, <code>from binary</code>, <code>pi</code>,
+                    <code>infinity</code>); <code>repeat ... times do</code>, <code>unless</code>,
+                    <code>choose ... when ... else</code>, <code>for each x at position i</code>,
+                    <code>type of</code>, <code>is &lt;type&gt;</code>, <code>nothing</code>, <code>raise</code>,
+                    <code>show ... as table</code>, <code>put without newline:</code>, <code>clear output</code>,
+                    <code>wait ... seconds</code>, <code>today</code>, <code>current time</code>; scoped
+                    <code>jump</code> / <code>goto</code> labels; 6 new showcase examples; and 5 new tutorial lessons
+                    (33 total).</td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -353,13 +403,12 @@
             <li>Arios files end in <code>.ars</code>. Comments use <code>&lt;-- ... --&gt;</code> and start only at the
               beginning of a line or after a space (write <code>x &lt; -5</code> with spaces). <code>;</code> separates
               statements on one line.</li>
-            <li>Names must be <strong>camelCase</strong> (start lowercase, letters/digits only, no underscores). Core
-              reserved words are <code>put</code>, <code>get</code>, <code>if</code>, <code>then</code>,
-              <code>else</code>, <code>for</code>, <code>while</code>, <code>do</code>, <code>stop</code>,
-              <code>skip</code>, <code>return</code>, <code>try</code>, <code>fail</code>, <code>error</code>,
-              <code>import</code>, <code>delete</code>, <code>and</code>, <code>or</code>, <code>not</code>,
-              <code>in</code>, and <code>is</code>. Other keywords are contextual so <code>sum = 5</code>,
-              <code>u = 1</code>, and <code>n = 5</code> still work as variables.</li>
+            <li><strong>Strict Naming Rules:</strong> Names of variables, parameters, functions, loop counters, and
+              <code>jump</code> labels must be <strong>camelCase</strong> (start with a lowercase letter, then only
+              letters and digits — no underscores, no special characters, can&rsquo;t start with a number).
+              <strong>Every keyword is always reserved</strong> and can&rsquo;t be used as a name. Exceptions:
+              <code>n</code> and <code>u</code> stay valid names because they only act as operators between two sets.
+              The keyword list, parser, name validator, Help Bot, and tutorial all share one single registry file.</li>
             <li><strong>Bracket Rule (Keyword Phrases):</strong> In keyword phrases (<code>add</code>,
               <code>remove</code>, <code>replace</code>, <code>find</code>, <code>count</code>, <code>swap</code>,
               <code>clear</code>, <code>delete</code>, <code>slice</code>, <code>take</code>, <code>skip</code>,
@@ -389,7 +438,7 @@
               <code>1.0</code>, and <code>True</code> are the same key); values can be anything including lists, sets,
               and nested dictionaries. Use <code>ages["sam"]</code>, <code>add "bob" as 14 to [ages]</code>,
               <code>replace "bob" in [ages] with 15</code>, <code>remove "bob" from [ages]</code>,
-              <code>keys/values/pairs of [ages]</code>, <code>value of "bob" in [ages] otherwise 0</code>,
+              <code>keys/values/pairs of [ages]</code>, <code>look up "bob" in [ages] otherwise 0</code>,
               <code>merge [a] with [b]</code>, <code>count 14 in [ages]</code> (counts values), and
               <code>find all 14 in [ages]</code> (single <code>find</code> errors). Iterate with
               <code>each k, v in [ages]</code> or <code>for each k, v in [ages] do ...</code>.</li>
@@ -411,8 +460,9 @@
               and invalidates their addresses.</li>
             <li><strong>Limits &amp; Imports:</strong> Recursion stops at <strong>200 levels</strong> and output stops
               at <strong>10,000 lines</strong>. <code>import &lt;name&gt;</code> loads
-              <code>public/libraries/name.ars</code>; <code>import &lt;https://...&gt;</code> asks before loading a
-              remote <code>.ars</code> file.</li>
+              <code>name.ars</code> from the libraries folder; <code>import &lt;https://...&gt;</code> asks before
+              loading a remote <code>.ars</code> file. Imported files can only <code>goto</code> labels inside
+              themselves.</li>
             <li><strong>Escape Characters &amp; Multiple Assignment:</strong> <code>\n</code>, <code>\t</code>,
               <code>\\</code>, <code>\"</code>, <code>\'</code>, <code>\[</code>, <code>\]</code>, <code>\;</code>,
               <code>\&lt;--</code>, and <code>\&lt;keyword&gt;</code> (like <code>\union</code>, <code>\for</code>,
@@ -471,6 +521,9 @@
                   <td><code>==</code> <code>!=</code> <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code>
                     <code>&gt;=</code> <code>is</code> <code>is not</code> <code>in</code> <code>not in</code>
                     <code>between</code> <code>is [not] even/odd/prime</code>
+                    <code>starts with</code> <code>ends with</code> <code>contains</code>
+                    <code>is [not] palindrome</code> <code>is [not] divisible by</code>
+                    <code>is [not] positive/negative/whole</code> <code>is [not] integer/decimal/number/text/list/set/dictionary/nothing</code>
                     <code>is [not] subset/superset of</code> <code>is [not] disjoint from</code></td>
                   <td>Comparison, membership &amp; set checks (returns 1/0)</td>
                   <td>Left-to-right</td>
@@ -561,11 +614,11 @@
       <section class="card shadow-sm" id="sec-libraries">
         <div class="card-header bg-white py-2 fw-semibold">4. Libraries</div>
         <div class="card-body small">
-          <p class="mb-1">Load local libraries with <code>import &lt;name&gt;</code> (from the
-            <code>public/libraries/</code> folder) or remote <code>.ars</code> files with
-            <code>import &lt;https://...&gt;</code> (asks for confirmation first).</p>
-          <div class="text-body-secondary">Empty for now &mdash; includes starter file
-            <code>public/libraries/template.ars</code>.</div>
+          <p class="mb-1">Load local libraries with <code>import &lt;name&gt;</code> (from the libraries folder) or
+            remote <code>.ars</code> files with <code>import &lt;https://...&gt;</code> (asks for confirmation first).
+          </p>
+          <div class="text-body-secondary">Includes starter file <code>template.ars</code> in the libraries folder.
+          </div>
         </div>
       </section>
 

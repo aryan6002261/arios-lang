@@ -26,8 +26,8 @@ put [playerName] scored [score], rating [rating], active=[isActive]`,
       "Comments start with <-- and end with -->, and only start at the beginning of a line or after a space (write x < -5 with spaces). Use a semicolon ; to put multiple statements on one line.",
     code: `<-- This comment
     spans multiple lines! -->
-a = 5; b = 10; total = a + b
-put total is [total]
+a = 5; b = 10; res = a + b
+put result is [res]
 put [a < -5]`,
   },
   {
@@ -177,10 +177,10 @@ for down from 3 to 1 do {
     down--
 }
 
-total = 0
+acc = 0
 nums = [2, 4, 6]
-for each n in [nums] do total += n
-print("repeats:", repeats, "total:", total)`,
+for each n in [nums] do acc += n
+print("repeats:", repeats, "acc:", acc)`,
   },
   {
     id: "functions",
@@ -245,12 +245,12 @@ put empty set: [new set]`,
     id: "dictionaries",
     title: "Dictionaries",
     explanation:
-      "Dictionaries map number/text keys to any values: {\"sam\": 15}. Use ages[\"sam\"], add \"bob\" as 14 to [ages], replace, remove, keys of, values of, pairs of, value of ... otherwise ..., merge, find all, and for each k, v in [ages] do ... .",
+      "Dictionaries map number/text keys to any values: {\"sam\": 15}. Use ages[\"sam\"], add \"bob\" as 14 to [ages], replace, remove, keys of, values of, pairs of, look up ... in ... otherwise ..., merge, find all, and for each k, v in [ages] do ... .",
     code: `ages = {"sam": 15}
 add "ria" as 14 to [ages]
 replace "ria" in [ages] with 15
 put keys: [keys of [ages]], find 15: [find all 15 in [ages]]
-put safe: [value of "bob" in [ages] otherwise 0]
+put safe: [look up "bob" in [ages] otherwise 0]
 put merged: [merge [ages] with {"bob": 16}]
 for each k, v in [ages] do put [k]: [v]`,
   },
@@ -267,10 +267,10 @@ print("Hi " + word, "ha" * 3, "io" in word, "z" not in word)`,
     id: "slicing-comp",
     title: "Slicing Keywords & Comprehensions",
     explanation:
-      "Create new lists with slice [nums] from ... to ... step ..., take first/last, skip first, and each x in [nums] where ... give ... .",
+      "Create new lists with slice [nums] from ... to ... step ..., take first/last, drop first, and each x in [nums] where ... give ... .",
     code: `nums = numbers from 1 to 9
 print(slice [nums] from 2 to 6 step 2)
-print(take first 3 of [nums], take last 2 of [nums], skip first 6 of [nums])
+print(take first 3 of [nums], take last 2 of [nums], drop first 6 of [nums])
 print(each x in [numbers from 1 to 5] give x * x)
 print(each x in [nums] where x is even)
 a = [1, 2, 3]
@@ -282,8 +282,8 @@ print(each x in [a], y in [b] give x + y)`,
     title: "Problem-Solving Keywords",
     explanation:
       "Solve common problems cleanly: flatten, transpose, column, unique, join, split, zip, any, all, is even/odd/prime, between, gcd of, factorial of, and digits of.",
-    code: `grid = [[1, 2], [3, 4]]
-print("flatten:", flatten [grid], "transpose:", transpose [grid], "col 2:", column 2 of [grid])
+    code: `board = [[1, 2], [3, 4]]
+print("flatten:", flatten [board], "transpose:", transpose [board], "col 2:", column 2 of [board])
 print("unique:", unique [[1, 2, 1, 3]], "join:", join [[1, 2, 3]] with ", ")
 print("split:", split "a b c" by " ", "zip:", zip [[1, 2]] and [["x", "y"]])
 print("any:", any x in [[1, 8]] where x > 5, "all:", all x in [[2, 4]] where x is even)
@@ -312,11 +312,11 @@ print("42" as integer, 5 as decimal, absolute value of -12)`,
     id: "addresses",
     title: "Addresses, swap & delete",
     explanation:
-      "#value gets a variable's simulated address and @address reads or writes it. Use swap [a] and [b] and delete [name].",
-    code: `value = 5
-addr = #value
+      "#num gets a variable's simulated address and @addr reads or writes it. Use swap [a] and [b] and delete [name].",
+    code: `num = 5
+addr = #num
 @addr = 10
-print("value:", value, "via addr:", @addr)
+print("num:", num, "via addr:", @addr)
 x, y = 1, 2
 swap [x] and [y]
 print("swapped:", x, y)
@@ -341,8 +341,67 @@ put program kept running!`,
     id: "imports",
     title: "Importing Libraries",
     explanation:
-      "Load a local library from public/libraries/ with import <name>, or a remote .ars file with import <https://...> (asks permission first; remote host must allow CORS).",
+      "Load a local library from the libraries folder with import <name>, or a remote .ars file with import <https://...> (asks permission first; remote host must allow CORS).",
     code: `import <template>
 put Template loaded!`,
+  },
+  {
+    id: "naming-rules",
+    title: "Naming Rules (Strict camelCase)",
+    explanation:
+      "Variables, parameters, functions, loop counters, and labels must start with a lowercase letter and use only letters and digits (no underscores, no starting numbers, no reserved keywords). Only n and u stay valid names because they act as set operators between two sets.",
+    code: `studentAge = 16
+score2 = 95
+n = 5
+u = 7
+print(studentAge, score2, n squared, u)`,
+  },
+  {
+    id: "lists-grids-v12",
+    title: "List & Grid Tools (v12)",
+    explanation:
+      "Shuffle, combine, chunk, rotate, move, sort descending, find first ... where, create independent grids with new grid R by C filled with V, copy deeply with copy of, and compute product, median, most common, and running total.",
+    code: `nums = [4, 1, 3, 2, 5]
+print(sorted [nums] descending, chunk [nums] by 2, rotate [nums] by 2)
+print(find first x in [nums] where x > 3, product of [nums], median of [nums])
+g = new grid 2 by 3 filled with 0
+g[1][2] = 9
+show [g] as table
+print("size:", size of [g], "row 1:", row 1 of [g])`,
+  },
+  {
+    id: "text-numbers-v12",
+    title: "Text & Number Keywords (v12)",
+    explanation:
+      "Use uppercase/lowercase of, trimmed, words/characters/lines of, starts with, ends with, contains, is palindrome, floor/ceiling/sign/log of, percent of, is divisible by, lcm of, sum of digits of, binary of, from binary, pi, and infinity.",
+    code: `msg = "  Arios  "
+print(uppercase of [msg], trimmed [msg], words of [msg])
+print("Racecar" is palindrome, "arios" starts with "ar")
+print(floor of 3.9, ceiling of 3.1, 15 percent of 200, lcm of 4 and 6)
+print(binary of 13, from binary "1101", round [pi] to 2 places)`,
+  },
+  {
+    id: "choose-unless",
+    title: "Choose, Unless, Types & Raise",
+    explanation:
+      "Use unless (opposite of if), choose ... when ... else (first match runs, no fall-through), repeat N times do, for each x at position i, type of / is <type>, nothing, and raise.",
+    code: `unless 3 > 10 then put low
+choice = 2
+choose [choice] when 1 then put one when 2, 3 then put twoOrThree else put other
+for each itemName at position i in [["a", "b"]] do put [i]: [itemName]
+print(type of nothing, nothing == nothing)
+try raise "boom" fail if error do put caught: [error]`,
+  },
+  {
+    id: "goto-jump",
+    title: "Goto & Jump Labels",
+    explanation:
+      "Mark a spot with jump labelName and jump to it with goto labelName. Labels are unique inside the program or each function; you can jump within the same block or out to an enclosing block, never into another block or across functions.",
+    code: `stepNum = 1
+jump again
+put step [stepNum]
+stepNum++
+if stepNum <= 3 then goto again
+put done!`,
   },
 ];

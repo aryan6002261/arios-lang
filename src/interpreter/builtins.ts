@@ -20,6 +20,7 @@ export const BOOL_MODE = {
   },
 
   isTruthy(val: RuntimeValue): boolean {
+    if (val.type === "nothing") return false;
     if (val.type === "int" || val.type === "float") return val.value !== 0;
     if (val.type === "str") return val.value.length > 0;
     if (val.type === "list") return val.value.length > 0;
@@ -70,12 +71,13 @@ export function hashableKey(val: RuntimeValue, label: string, line: number): str
 export function formatRuntimeValue(
   val: {
     type: RuntimeValue["type"];
-    value: number | string | boolean | RuntimeValue[] | DictEntry[];
+    value: number | string | boolean | null | RuntimeValue[] | DictEntry[];
     displayValue?: string;
   },
   inContainer = false,
   seen: Set<object> = new Set(),
 ): string {
+  if (val.type === "nothing") return "nothing";
   if (val.type === "bool") return val.value ? "True" : "False";
   if (val.type === "str") return inContainer ? `"${val.value}"` : String(val.value);
   if (val.type === "float") {
@@ -112,9 +114,10 @@ export function formatRuntimeValue(
 
 export function formatDisplayValue(
   dataType: RuntimeValue["type"],
-  value: number | string | boolean | RuntimeValue[] | DictEntry[],
+  value: number | string | boolean | null | RuntimeValue[] | DictEntry[],
   raw?: string,
 ): string {
+  if (dataType === "nothing") return "nothing";
   if (dataType === "bool") return value ? "True" : "False";
   if (dataType === "str") return String(value);
   if (dataType === "float") {
@@ -156,6 +159,7 @@ export function makeDict(pairs: Array<{ key: RuntimeValue; value: RuntimeValue }
 }
 
 export function cloneValue(val: RuntimeValue): RuntimeValue {
+  if (val.type === "nothing") return { type: "nothing", value: null, displayValue: "nothing" };
   if (val.type === "list") return { type: "list", value: val.value, displayValue: formatRuntimeValue(val) };
   if (val.type === "set") return { type: "set", value: val.value, keys: val.keys, displayValue: formatRuntimeValue(val) };
   if (val.type === "dict") return { type: "dict", value: val.value, displayValue: formatRuntimeValue(val) };
@@ -165,7 +169,51 @@ export function cloneValue(val: RuntimeValue): RuntimeValue {
   return { type: "bool", value: val.value, displayValue: val.displayValue };
 }
 
+export function deepCopyValue(val: RuntimeValue, seen: Map<object, RuntimeValue> = new Map()): RuntimeValue {
+  if (val.type === "list") {
+    const existing = seen.get(val.value);
+    if (existing) return existing;
+    const copiedArr: RuntimeValue[] = [];
+    const copyNode: Extract<RuntimeValue, { type: "list" }> = { type: "list", value: copiedArr, displayValue: "[]" };
+    seen.set(val.value, copyNode);
+    for (const item of val.value) copiedArr.push(deepCopyValue(item, seen));
+    copyNode.displayValue = formatRuntimeValue(copyNode);
+    return copyNode;
+  }
+  if (val.type === "set") {
+    const existing = seen.get(val.value);
+    if (existing) return existing;
+    const copiedArr: RuntimeValue[] = [];
+    const copiedKeys = new Set<string>(val.keys);
+    const copyNode: Extract<RuntimeValue, { type: "set" }> = { type: "set", value: copiedArr, keys: copiedKeys, displayValue: "set()" };
+    seen.set(val.value, copyNode);
+    for (const item of val.value) copiedArr.push(deepCopyValue(item, seen));
+    copyNode.displayValue = formatRuntimeValue(copyNode);
+    return copyNode;
+  }
+  if (val.type === "dict") {
+    const existing = seen.get(val.value);
+    if (existing) return existing;
+    const copiedEntries: DictEntry[] = [];
+    const copyNode: Extract<RuntimeValue, { type: "dict" }> = { type: "dict", value: copiedEntries, displayValue: "{}" };
+    seen.set(val.value, copyNode);
+    for (const entry of val.value) {
+      copiedEntries.push({
+        keyKey: entry.keyKey,
+        key: deepCopyValue(entry.key, seen),
+        value: deepCopyValue(entry.value, seen),
+      });
+    }
+    copyNode.displayValue = formatRuntimeValue(copyNode);
+    return copyNode;
+  }
+  return cloneValue(val);
+}
+
 export function valuesEqual(left: RuntimeValue, right: RuntimeValue, seen: Set<object> = new Set()): boolean {
+  if (left.type === "nothing" || right.type === "nothing") {
+    return left.type === "nothing" && right.type === "nothing";
+  }
   if (left.type === "list" && right.type === "list") {
     if (left.value === right.value) return true;
     if (left.value.length !== right.value.length) return false;
@@ -588,12 +636,58 @@ export function computeGcd(a: number, b: number): number {
   return x;
 }
 
-export function sortListInPlace(listVal: Extract<RuntimeValue, { type: "list" }>, line: number): void {
+export function computeLcm(a: number, b: number): number {
+  if (a === 0 || b === 0) return 0;
+  return Math.abs((a / computeGcd(a, b)) * b);
+}
+
+export function typeNameOf(val: RuntimeValue): string {
+  if (val.type === "int") return "integer";
+  if (val.type === "float") return "decimal";
+  if (val.type === "str") return "text";
+  if (val.type === "list") return "list";
+  if (val.type === "set") return "set";
+  if (val.type === "dict") return "dictionary";
+  if (val.type === "nothing") return "nothing";
+  return "boolean";
+}
+
+export function formatAsTable(gridVal: RuntimeValue, line: number): string {
+  if (gridVal.type !== "list") {
+    throw new LanguageError(`'show ... as table' requires a list of lists (got '${gridVal.type}').`, line, "Evaluator");
+  }
+  if (gridVal.value.length === 0) return "(empty table)";
+  const rows: string[][] = gridVal.value.map((r) =>
+    r.type === "list" ? r.value.map((c) => formatRuntimeValue(c, false)) : [formatRuntimeValue(r, false)],
+  );
+  const colCount = rows.reduce((m, r) => Math.max(m, r.length), 0);
+  const widths: number[] = [];
+  for (let c = 0; c < colCount; c++) {
+    widths.push(rows.reduce((w, r) => Math.max(w, (r[c] ?? "").length), 0));
+  }
+  const sep = `+${widths.map((w) => "-".repeat(w + 2)).join("+")}+`;
+  const lines: string[] = [sep];
+  for (const r of rows) {
+    const cells = widths.map((w, c) => ` ${(r[c] ?? "").padEnd(w)} `);
+    lines.push(`|${cells.join("|")}|`);
+  }
+  lines.push(sep);
+  return lines.join("\n");
+}
+
+export function sortListInPlace(listVal: Extract<RuntimeValue, { type: "list" }>, line: number, descending = false): void {
   if (listVal.value.length > 1) {
     const allNum = listVal.value.every(isNumeric);
     const allStr = listVal.value.every((it) => it.type === "str");
-    if (!allNum && !allStr) throw new LanguageError("sort requires a list of all numbers or all strings.", line, "Evaluator");
-    listVal.value.sort((a, b) => (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));
+    if (!allNum && !allStr) {
+      throw new LanguageError("sort requires numbers with numbers or text with text (cannot sort mixed types).", line, "Evaluator");
+    }
+    listVal.value.sort((a, b) => {
+      const av = a.value as number | string;
+      const bv = b.value as number | string;
+      const cmp = av < bv ? -1 : av > bv ? 1 : 0;
+      return descending ? -cmp : cmp;
+    });
   }
 }
 

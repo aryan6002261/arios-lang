@@ -10,7 +10,8 @@ export type WorkerIncomingMessage =
   | { type: "stepContinue" };
 
 export type WorkerOutgoingMessage =
-  | { type: "output"; text: string }
+  | { type: "output"; text: string; appendToLast?: boolean }
+  | { type: "clearOutput" }
   | { type: "inputRequest"; id: number; beforeText: string; afterText: string; varName: string }
   | { type: "confirmImportUrl"; id: number; url: string }
   | { type: "loadImport"; id: number; target: string; isUrl: boolean; key: string }
@@ -86,7 +87,13 @@ workerScope.onmessage = (event: MessageEvent<WorkerIncomingMessage>): void => {
 
     void runProgramAsync(msg.code, {
       onOutput(text: string): void {
-        workerScope.postMessage({ type: "output", text });
+        workerScope.postMessage({ type: "output", text, appendToLast: false });
+      },
+      onOutputInline(text: string, _newline: boolean, appendToLast: boolean): void {
+        workerScope.postMessage({ type: "output", text, appendToLast });
+      },
+      onClearOutput(): void {
+        workerScope.postMessage({ type: "clearOutput" });
       },
       onInput({ beforeText, afterText, varName }): Promise<string> {
         return new Promise<string>((resolve) => {

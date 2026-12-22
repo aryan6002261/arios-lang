@@ -89,6 +89,7 @@ export interface Token {
   spaceAfter?: boolean;
   target?: string;
   parts?: RawTemplatePart[];
+  noNewline?: boolean;
 }
 
 export interface DictEntry {
@@ -102,6 +103,7 @@ export type RuntimeValue =
   | { type: "float"; value: number; displayValue: string }
   | { type: "str"; value: string; displayValue: string }
   | { type: "bool"; value: boolean; displayValue: string }
+  | { type: "nothing"; value: null; displayValue: string }
   | { type: "list"; value: RuntimeValue[]; displayValue: string }
   | { type: "set"; value: RuntimeValue[]; keys: Set<string>; displayValue: string }
   | { type: "dict"; value: DictEntry[]; displayValue: string };
@@ -110,7 +112,7 @@ export interface VariableCell {
   name: string;
   address: number;
   type: RuntimeValue["type"];
-  value: number | string | boolean | RuntimeValue[] | DictEntry[];
+  value: number | string | boolean | null | RuntimeValue[] | DictEntry[];
   keys?: Set<string>;
   displayValue: string;
 }
@@ -124,7 +126,7 @@ export interface VariableSnapshot {
   name: string;
   address: number;
   type: RuntimeValue["type"];
-  value: number | string | boolean;
+  value: number | string | boolean | null;
   displayValue: string;
 }
 
@@ -154,6 +156,8 @@ export interface ImportRequest {
 
 export interface RunOptions {
   onOutput?: (text: string) => void;
+  onOutputInline?: (text: string, newline: boolean, appendToLast: boolean) => void;
+  onClearOutput?: () => void;
   onInput?: (req: InputRequest) => Promise<string>;
   onStep?: ((info: StepInfo) => Promise<void>) | null;
   onLoadImport?: ((req: ImportRequest) => Promise<string>) | null;
@@ -194,7 +198,38 @@ export type NumberPropOp =
   | "is odd"
   | "is not odd"
   | "is prime"
-  | "is not prime";
+  | "is not prime"
+  | "is positive"
+  | "is not positive"
+  | "is negative"
+  | "is not negative"
+  | "is whole"
+  | "is not whole"
+  | "is palindrome"
+  | "is not palindrome"
+  | "is integer"
+  | "is not integer"
+  | "is decimal"
+  | "is not decimal"
+  | "is number"
+  | "is not number"
+  | "is text"
+  | "is not text"
+  | "is list"
+  | "is not list"
+  | "is set"
+  | "is not set"
+  | "is dictionary"
+  | "is not dictionary"
+  | "is nothing"
+  | "is not nothing";
+
+export type BinaryCheckOp =
+  | "starts with"
+  | "ends with"
+  | "contains"
+  | "is divisible by"
+  | "is not divisible by";
 
 export type SetCheckOp =
   | "is subset of"
@@ -210,6 +245,11 @@ export type ExprNode =
   | { type: "LITERAL"; dataType: "int" | "float"; value: number; raw: string; line: number }
   | { type: "LITERAL"; dataType: "str"; value: string; raw: string; line: number }
   | { type: "LITERAL"; dataType: "bool"; value: boolean; raw: string; line: number }
+  | { type: "NOTHING_LITERAL"; line: number }
+  | { type: "CONST_PI"; line: number }
+  | { type: "CONST_INF"; line: number }
+  | { type: "TODAY"; line: number }
+  | { type: "CURRENT_TIME"; line: number }
   | { type: "LIST_LITERAL"; items: ExprNode[]; line: number }
   | { type: "SET_LITERAL"; items: ExprNode[]; line: number }
   | { type: "DICT_LITERAL"; entries: Array<{ key: ExprNode; value: ExprNode }>; line: number }
@@ -248,8 +288,32 @@ export type ExprNode =
   | { type: "MIN_OF"; target: ExprNode; line: number }
   | { type: "MAX_OF"; target: ExprNode; line: number }
   | { type: "ABS_OF"; target: ExprNode; line: number }
-  | { type: "SORTED_COPY"; target: ExprNode; line: number }
+  | { type: "SORTED_COPY"; target: ExprNode; descending?: boolean; line: number }
   | { type: "REVERSED_COPY"; target: ExprNode; line: number }
+  | { type: "SHUFFLED_COPY"; target: ExprNode; line: number }
+  | { type: "RANDOM_ITEM_OF"; target: ExprNode; line: number }
+  | { type: "COMBINE_WITH"; left: ExprNode; right: ExprNode; line: number }
+  | { type: "CHUNK_BY"; target: ExprNode; sizeNode: ExprNode; line: number }
+  | { type: "ROTATE_BY"; target: ExprNode; amountNode: ExprNode; line: number }
+  | { type: "FIND_FIRST_WHERE"; varName: string; iterNode: ExprNode; condNode: ExprNode; line: number }
+  | { type: "NEW_LIST_FILLED"; sizeNode: ExprNode; fillNode: ExprNode; line: number }
+  | { type: "NEW_GRID_FILLED"; rowsNode: ExprNode; colsNode: ExprNode; fillNode: ExprNode; line: number }
+  | { type: "ROW_OF"; rowNode: ExprNode; target: ExprNode; line: number }
+  | { type: "SIZE_OF"; target: ExprNode; line: number }
+  | { type: "PRODUCT_OF"; target: ExprNode; line: number }
+  | { type: "MEDIAN_OF"; target: ExprNode; line: number }
+  | { type: "MOST_COMMON_IN"; target: ExprNode; line: number }
+  | { type: "RUNNING_TOTAL_OF"; target: ExprNode; line: number }
+  | { type: "TEXT_OP"; op: "uppercase" | "lowercase" | "trimmed" | "words" | "characters" | "lines"; target: ExprNode; line: number }
+  | { type: "BINARY_CHECK"; op: BinaryCheckOp; left: ExprNode; right: ExprNode; line: number }
+  | { type: "MATH_UNARY"; op: "floor" | "ceiling" | "sign"; target: ExprNode; line: number }
+  | { type: "LOG_OF"; valueNode: ExprNode; baseNode: ExprNode | null; line: number }
+  | { type: "PERCENT_OF"; pctNode: ExprNode; totalNode: ExprNode; line: number }
+  | { type: "LCM_OF"; a: ExprNode; b: ExprNode; line: number }
+  | { type: "SUM_OF_DIGITS"; n: ExprNode; line: number }
+  | { type: "BINARY_OF"; n: ExprNode; line: number }
+  | { type: "FROM_BINARY"; textNode: ExprNode; line: number }
+  | { type: "TYPE_OF"; target: ExprNode; line: number }
   | { type: "NUMBERS_FROM"; start: ExprNode; end: ExprNode; line: number }
   | { type: "RAND_INT_FROM"; start: ExprNode; end: ExprNode; line: number }
   | { type: "RAND_NUM_FROM"; start: ExprNode; end: ExprNode; line: number }
@@ -259,6 +323,7 @@ export type ExprNode =
   | { type: "KEYS_OF"; target: ExprNode; line: number }
   | { type: "VALUES_OF"; target: ExprNode; line: number }
   | { type: "PAIRS_OF"; target: ExprNode; line: number }
+  | { type: "COPY_OF"; target: ExprNode; line: number }
   | { type: "VALUE_OF_IN"; keyNode: ExprNode; target: ExprNode; fallbackNode: ExprNode; line: number }
   | { type: "MERGE_WITH"; left: ExprNode; right: ExprNode; line: number }
   | { type: "FIND_IN"; needle: ExprNode; target: ExprNode; line: number }
@@ -299,6 +364,12 @@ export interface FuncDefNode {
   line: number;
 }
 
+export interface ChooseBranch {
+  matchValues: ExprNode[];
+  body: StmtNode[];
+  line: number;
+}
+
 export type StmtNode =
   | { type: "IMPORT"; target: string; line: number }
   | { type: "ASSIGNMENT"; name: string; valueNode: ExprNode; line: number }
@@ -308,20 +379,29 @@ export type StmtNode =
   | { type: "INDEX_COMPOUND_ASSIGN"; target: ExprNode; indexNode: ExprNode; op: string; rawOp: string; valueNode: ExprNode; line: number }
   | { type: "DEREF_ASSIGN"; addrNode: ExprNode; valueNode: ExprNode; line: number }
   | { type: "DEREF_COMPOUND_ASSIGN"; addrNode: ExprNode; op: string; rawOp: string; valueNode: ExprNode; line: number }
-  | { type: "PUT"; parts: CompiledPutPart[]; line: number }
+  | { type: "PUT"; parts: CompiledPutPart[]; noNewline?: boolean; line: number }
+  | { type: "CLEAR_OUTPUT"; line: number }
+  | { type: "SHOW_TABLE"; target: ExprNode; line: number }
+  | { type: "WAIT_SECONDS"; secondsNode: ExprNode; line: number }
+  | { type: "RAISE"; messageNode: ExprNode; line: number }
+  | { type: "JUMP_LABEL"; label: string; line: number }
+  | { type: "GOTO"; label: string; line: number }
   | { type: "GET"; beforeText: string; afterText: string; varName: string; convertAs?: ConvertKind; line: number }
   | { type: "CALL_STMT"; call: Extract<ExprNode, { type: "CALL" }>; line: number }
   | { type: "INPUT_UNTIL"; stmt: StmtNode; condition: ExprNode; line: number }
   | { type: "TRY_FAIL"; tryBody: StmtNode[]; failBody: StmtNode[]; line: number }
   | { type: "DELETE_VARS"; names: string[]; line: number }
   | { type: "ADD_TO"; valueNode: ExprNode; countNode: ExprNode | null; target: MutationTargetNode; indexNode: ExprNode | null; asValueNode: ExprNode | null; line: number }
+  | { type: "ADD_EVERY_TO"; sourceNode: ExprNode; target: MutationTargetNode; line: number }
+  | { type: "MOVE_IN_LIST"; fromNode: ExprNode; toNode: ExprNode; target: MutationTargetNode; line: number }
+  | { type: "SHUFFLE_IN_PLACE"; target: MutationTargetNode; line: number }
   | { type: "REMOVE_FROM"; mode: "first" | "all" | "at"; valueNode: ExprNode | null; indexNode: ExprNode | null; target: MutationTargetNode; line: number }
   | { type: "REPLACE_AT"; indexNode: ExprNode; target: MutationTargetNode; valueNode: ExprNode; line: number }
   | { type: "REPLACE_ALL_STMT"; oldNode: ExprNode; newNode: ExprNode; target: MutationTargetNode; line: number }
   | { type: "SWAP_IN_LIST"; iNode: ExprNode; jNode: ExprNode; target: MutationTargetNode; line: number }
   | { type: "SWAP_VARS"; aName: string; bName: string; line: number }
   | { type: "CLEAR_TARGET"; target: MutationTargetNode; line: number }
-  | { type: "SORT_IN_PLACE"; target: MutationTargetNode; line: number }
+  | { type: "SORT_IN_PLACE"; target: MutationTargetNode; descending?: boolean; line: number }
   | { type: "REVERSE_IN_PLACE"; target: MutationTargetNode; line: number }
   | { type: "INC_DEC"; name: string; op: "++" | "--"; line: number }
   | FuncDefNode
@@ -329,11 +409,14 @@ export type StmtNode =
   | { type: "STOP"; line: number }
   | { type: "SKIP"; line: number }
   | { type: "IF"; branches: IfBranch[]; elseBody: StmtNode[] | null; line: number }
+  | { type: "CHOOSE"; targetNode: ExprNode; branches: ChooseBranch[]; elseBody: StmtNode[] | null; line: number }
+  | { type: "REPEAT_TIMES"; countNode: ExprNode; body: StmtNode[]; line: number }
   | { type: "WHILE"; condition: ExprNode; body: StmtNode[]; line: number }
-  | { type: "FOR_EACH"; varName: string; valueVarName?: string; iterExpr: ExprNode; body: StmtNode[]; line: number }
+  | { type: "FOR_EACH"; varName: string; valueVarName?: string; posVarName?: string; iterExpr: ExprNode; body: StmtNode[]; line: number }
   | { type: "FOR"; counters: string[]; startExpr: ExprNode; endExpr: ExprNode; body: StmtNode[]; line: number };
 
 export type FlowSignal =
   | { kind: "return"; value: RuntimeValue }
   | { kind: "stop" }
-  | { kind: "skip" };
+  | { kind: "skip" }
+  | { kind: "goto"; label: string; line: number };

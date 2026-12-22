@@ -8,10 +8,15 @@ import { LESSONS } from "../src/ui/tutorialData.js";
 
 const templateSrc = readFileSync(resolve(__dirname, "../public/libraries/template.ars"), "utf8");
 
-describe("Arios v11 examples, tutorial lessons, and keyword docs", () => {
+describe("Arios v12 examples, tutorial lessons, and keyword docs", () => {
   it("runs every working example cleanly and verifies every error demo fails/stops as expected", async () => {
     for (const [key, code] of Object.entries(EXAMPLES)) {
-      const inputs = key === "untilDemo" ? ["abc", "20"] : key === "tryFailDemo" ? ["0"] : ["Asha", "19", "9.5", "Delhi"];
+      const inputs =
+        key === "untilDemo" || key === "interactiveAgeLoop"
+          ? ["abc", "-1", "20"]
+          : key === "tryFailDemo"
+            ? ["0"]
+            : ["Asha", "19", "9.5", "Delhi"];
       let idx = 0;
       let ticks = 0;
       const isErr = key.startsWith("err");
@@ -37,8 +42,8 @@ describe("Arios v11 examples, tutorial lessons, and keyword docs", () => {
     }
   });
 
-  it("runs all 28 tutorial lessons cleanly", async () => {
-    expect(LESSONS.length).toBe(28);
+  it("runs all 33 tutorial lessons cleanly", async () => {
+    expect(LESSONS.length).toBe(33);
     for (const lesson of LESSONS) {
       const inputs = lesson.id === "until" ? ["bad", "0", "25"] : ["Asha", "19", "9.5", "Delhi"];
       let idx = 0;

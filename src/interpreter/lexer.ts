@@ -1,5 +1,6 @@
 import { LanguageError } from "./errors.js";
 import {
+  ALL_KEYWORD_WORDS,
   ESCAPABLE_KEYWORDS,
   KEYWORDS,
   SINGLE_CHAR_TOKENS,
@@ -57,13 +58,13 @@ export function decodeEscape(source: string, backslashIdx: number, lineNumber: n
   );
 }
 
-function stripOuterQuotesFromParts(parts: RawTemplatePart[], hadOuterQuotes: boolean): RawTemplatePart[] {
+function stripOuterQuotesFromParts(parts: RawTemplatePart[], hadOuterQuotes: boolean, trimTrailing = true): RawTemplatePart[] {
   if (parts.length === 0) return parts;
   if (parts[0].kind === "text") {
     parts[0].value = parts[0].value.replace(/^[ \t]+/, "");
   }
   const lastIdx = parts.length - 1;
-  if (parts[lastIdx].kind === "text") {
+  if (trimTrailing && parts[lastIdx].kind === "text") {
     parts[lastIdx].value = parts[lastIdx].value.replace(/[ \t]+$/, "");
   }
 
@@ -116,7 +117,7 @@ export function tokenize(sourceCode: string): Token[] {
     );
   }
 
-  function scanTemplateParts(mode: "put" | "get"): RawTemplatePart[] {
+  function scanTemplateParts(mode: "put" | "get", preserveTrailing = false): RawTemplatePart[] {
     const parts: RawTemplatePart[] = [];
     let buf = "";
     let activeQuote: string | null = null;
@@ -159,7 +160,7 @@ export function tokenize(sourceCode: string): Token[] {
         }
         if (mode === "put" && (ch === " " || ch === "\t")) {
           const rest = src.slice(i);
-          if (/^[ \t]+(else|fail)(?=([ \t\n;{}]|<--|$))/.test(rest)) break;
+          if (/^[ \t]+(else|fail|when)(?=([ \t\n;{}]|<--|$))/.test(rest)) break;
         }
       }
 
@@ -266,8 +267,9 @@ export function tokenize(sourceCode: string): Token[] {
     }
 
     flushText();
+    // Postfix check: keep trailing space when noNewline is true (e.g. `put without newline: Hello `)
     const hasOuter = Boolean(outerQuoteChar && !outerQuoteClosedEarly && endedWithClosingOuterQuote);
-    return stripOuterQuotesFromParts(parts, hasOuter);
+    return stripOuterQuotesFromParts(parts, hasOuter, !preserveTrailing);
   }
 
   while (i < src.length) {
@@ -382,7 +384,7 @@ export function tokenize(sourceCode: string): Token[] {
 
       if (i < src.length && isWordStart(src[i])) {
         throw new LanguageError(
-          `Invalid name or number near '${raw}${src[i]}'. Variable names must start with a lowercase letter.`,
+          `Invalid name '${raw}${src[i]}': names can't start with a number.`,
           lineNumber,
           "Lexer",
         );
@@ -431,8 +433,15 @@ export function tokenize(sourceCode: string): Token[] {
       }
 
       if (word === "put") {
-        const parts = scanTemplateParts("put");
-        tokens.push({ type: "PUT_TEMPLATE", value: "put", parts, line: lineNumber, spaceBefore: hadSpace });
+        let noNewline = false;
+        const restAfterPut = src.slice(i);
+        const nnMatch = /^[ \t]+without[ \t]+newline:/.exec(restAfterPut);
+        if (nnMatch) {
+          i += nnMatch[0].length;
+          noNewline = true;
+        }
+        const parts = scanTemplateParts("put", noNewline);
+        tokens.push({ type: "PUT_TEMPLATE", value: "put", parts, noNewline, line: lineNumber, spaceBefore: hadSpace });
         continue;
       }
       if (word === "get") {
@@ -444,6 +453,10 @@ export function tokenize(sourceCode: string): Token[] {
       if (Object.prototype.hasOwnProperty.call(KEYWORDS, word)) {
         const kw = KEYWORDS[word];
         tokens.push({ type: kw.type, value: kw.value, raw: kw.raw, line: lineNumber, spaceBefore: hadSpace });
+      } else if (ALL_KEYWORD_WORDS.has(word)) {
+        // Emit as IDENTIFIER so the parser recognizes keyword phrases;
+        // validateCamelCase rejects reserved keywords in any name position.
+        tokens.push({ type: "IDENTIFIER", value: word, line: lineNumber, spaceBefore: hadSpace });
       } else {
         validateCamelCase(word, lineNumber);
         tokens.push({ type: "IDENTIFIER", value: word, line: lineNumber, spaceBefore: hadSpace });
@@ -451,7 +464,11 @@ export function tokenize(sourceCode: string): Token[] {
       continue;
     }
 
-    throw new LanguageError(`Unexpected character '${ch}'.`, lineNumber, "Lexer");
+    throw new LanguageError(
+      `Unexpected character '${ch}'. Names can only contain letters and digits.`,
+      lineNumber,
+      "Lexer",
+    );
   }
 
   tokens.push({ type: "NEWLINE", value: "\n", line: lineNumber });

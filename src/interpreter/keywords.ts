@@ -1,22 +1,55 @@
+import {
+  ALL_KEYWORD_WORDS,
+  BUILTIN_SHORTCUT_NAMES,
+  ESCAPABLE_KEYWORDS,
+  NON_RESERVED_OPERATOR_WORDS,
+  RESERVED_KEYWORDS,
+} from "../shared/keywordRegistry.js";
 import { LanguageError } from "./errors.js";
 import type { TokenType } from "./types.js";
 
+export {
+  ALL_KEYWORD_WORDS,
+  BUILTIN_SHORTCUT_NAMES,
+  ESCAPABLE_KEYWORDS,
+  NON_RESERVED_OPERATOR_WORDS,
+  RESERVED_KEYWORDS,
+};
+
 export const CAMEL_CASE_RE = /^[a-z][a-zA-Z0-9]*$/;
 
-export function validateCamelCase(name: string, lineNumber: number): void {
-  if (CAMEL_CASE_RE.test(name)) return;
-  if (name.includes("_")) {
+export function validateCamelCase(name: string, lineNumber: number, kind = "name"): void {
+  if (RESERVED_KEYWORDS.has(name)) {
     throw new LanguageError(
-      `Invalid name '${name}': underscores aren't allowed. Use camelCase (start lowercase, letters/digits only).`,
+      `'${name}' is a keyword and can't be used as a ${kind}.`,
       lineNumber,
       "Lexer",
     );
   }
-  throw new LanguageError(
-    `Invalid name '${name}': names must be camelCase (start with a lowercase letter, then letters or digits only).`,
-    lineNumber,
-    "Lexer",
-  );
+  if (name.length === 0) {
+    throw new LanguageError(`Empty ${kind}. Names must start with a lowercase letter.`, lineNumber, "Lexer");
+  }
+  if (name[0] >= "0" && name[0] <= "9") {
+    throw new LanguageError(
+      `Invalid ${kind} '${name}': names can't start with a number.`,
+      lineNumber,
+      "Lexer",
+    );
+  }
+  if (/[^a-zA-Z0-9]/.test(name)) {
+    throw new LanguageError(
+      `Invalid ${kind} '${name}': names can only contain letters and digits (no underscores or special characters).`,
+      lineNumber,
+      "Lexer",
+    );
+  }
+  if (!(name[0] >= "a" && name[0] <= "z")) {
+    throw new LanguageError(
+      `Invalid ${kind} '${name}': names must start with a lowercase letter (camelCase).`,
+      lineNumber,
+      "Lexer",
+    );
+  }
 }
 
 export interface KeywordSpec {
@@ -25,7 +58,7 @@ export interface KeywordSpec {
   raw?: string;
 }
 
-// Always-reserved keywords (all other English-like keywords are contextual)
+// Core lexer token mappings; full reserved-keyword enforcement comes from RESERVED_KEYWORDS (single registry).
 export const KEYWORDS: Record<string, KeywordSpec> = {
   True: { type: "BOOL", value: true, raw: "True" },
   False: { type: "BOOL", value: false, raw: "False" },
@@ -57,24 +90,6 @@ export const KEYWORDS: Record<string, KeywordSpec> = {
 };
 
 export const UNSUPPORTED_KEYWORDS = new Set<string>(["def", "class"]);
-
-// Keywords that can be escaped with a backslash (e.g. \union, \for, \else)
-// inside put, get, and strings so they are printed as literal text.
-// Note: single-letter "n" is intentionally omitted so \n stays a newline.
-export const ESCAPABLE_KEYWORDS = new Set<string>([
-  ...Object.keys(KEYWORDS),
-  "from", "to", "until", "add", "remove", "replace", "swap", "find", "count",
-  "clear", "first", "last", "empty", "slice", "step", "take", "each", "where",
-  "give", "flatten", "transpose", "column", "unique", "join", "split", "zip",
-  "any", "all", "even", "odd", "prime", "between", "gcd", "factorial", "digits",
-  "of", "at", "with", "by", "as", "length", "sum", "average", "smallest",
-  "largest", "absolute", "value", "sort", "sorted", "reverse", "reversed",
-  "numbers", "random", "integer", "decimal", "text", "truth", "number", "round",
-  "places", "place", "square", "root", "squared", "new", "set", "list",
-  "dictionary", "union", "intersection", "difference", "symmetric", "subset",
-  "superset", "disjoint", "keys", "values", "pairs", "otherwise", "merge",
-  "u",
-]);
 
 export const THREE_CHAR_TOKENS: Record<string, TokenType> = {
   "//=": "COMPOUND_ASSIGN",

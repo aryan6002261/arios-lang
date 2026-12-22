@@ -50,7 +50,36 @@ describe("Arios lexer & syntax errors", () => {
 
     const upper = await run("Score = 5");
     expect(upper.ok).toBe(false);
-    expect(upper.error?.message).toMatch(/camelCase/i);
+    expect(upper.error?.message).toMatch(/lowercase/i);
+
+    const numStart = await run("1abc = 5");
+    expect(numStart.ok).toBe(false);
+    expect(numStart.error?.message).toMatch(/can't start with a number/i);
+
+    const kwName = await run("count = 5");
+    expect(kwName.ok).toBe(false);
+    expect(kwName.error?.message).toBe("'count' is a keyword and can't be used as a name.");
+
+    const sumName = await run("sum = 5");
+    expect(sumName.ok).toBe(false);
+    expect(sumName.error?.message).toBe("'sum' is a keyword and can't be used as a name.");
+
+    const fnKw = await run("add(a, b) = a + b");
+    expect(fnKw.ok).toBe(false);
+    expect(fnKw.error?.message).toMatch(/keyword and can't be used as a function name/i);
+
+    const paramKw = await run("myFn(count) = count + 1");
+    expect(paramKw.ok).toBe(false);
+    expect(paramKw.error?.message).toMatch(/keyword and can't be used as a parameter name/i);
+
+    const loopKw = await run("for total from 1 to 3 do put hi");
+    expect(loopKw.ok).toBe(false);
+    expect(loopKw.error?.message).toMatch(/keyword and can't be used as a loop counter/i);
+
+    // n and u remain valid names!
+    const nu = await run("n = 5\nu = 7\nprint(n, u, n squared)");
+    expect(nu.ok, nu.error?.message).toBe(true);
+    expect(nu.output).toEqual(["5 7 25"]);
   });
 
   it("handles escapes in strings and put text, rejecting unknown escapes", async () => {
@@ -170,22 +199,21 @@ print(1 == 1.0, 1 is 1.0, 1 is not 1.0)
     expect(r.output).toEqual(["0 1 1 0 1 1", "2 7 5", "1 0 1"]);
   });
 
-  it("supports multiple assignment, swap, compound assigns & contextual variable names", async () => {
+  it("supports multiple assignment, swap & compound assigns (rejects keyword names, allows n and u)", async () => {
     const r = await run(`
 a, b = 1, 2
 a, b = b, a
-count = 5
-add = 3
-first = 10
-sum = 5
+tally = 5
+bonus = 3
+initialVal = 10
 u = 1
 n = 2
-count += add
-count++
-print(a, b, count, first, sum, u, n)
+tally += bonus
+tally++
+print(a, b, tally, initialVal, u, n)
 `);
-    expect(r.ok).toBe(true);
-    expect(r.output).toEqual(["2 1 9 10 5 1 2"]);
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output).toEqual(["2 1 9 10 1 2"]);
 
     expect((await run("a, b = 1")).error?.message).toMatch(/mismatch/i);
     expect((await run("a = 1, 2")).error?.message).toMatch(/mismatch/i);
@@ -213,15 +241,15 @@ print(range(5), range(1, 5), range(5, 1))
 
   it("supports inclusive loops, countdown, for 1 to N, for each, stop & skip", async () => {
     const r = await run(`
-up = []
-for i from 1 to 4 do { append(up, i); i++ }
-down = []
-for d from 3 to 1 do { append(down, d); d-- }
+ascList = []
+for i from 1 to 4 do { append(ascList, i); i++ }
+descList = []
+for d from 3 to 1 do { append(descList, d); d-- }
 rep = 0
 for 1 to 5 do rep++
 seen = []
 for each ch in "ab" do append(seen, ch)
-print(up, down, rep, seen)
+print(ascList, descList, rep, seen)
 `);
     expect(r.ok).toBe(true);
     expect(r.output).toEqual(['[1, 2, 3, 4] [3, 2, 1] 5 ["a", "b"]']);
@@ -276,7 +304,7 @@ describe("Arios v11 bracket rule & English built-ins", () => {
     expect(doubleBracket.output).toEqual(["[1, 2, 3]"]);
 
     // Plain numbers, negative numbers, and quoted strings stay allowed
-    const plain = await run('nums = [1]\nadd -5 to [nums]\nwords = []\nadd "hi" to [words]\nprint(nums, words)');
+    const plain = await run('nums = [1]\nadd -5 to [nums]\ngreetings = []\nadd "hi" to [greetings]\nprint(nums, greetings)');
     expect(plain.ok, plain.error?.message).toBe(true);
     expect(plain.output).toEqual(['[1, -5] ["hi"]']);
   });
@@ -363,7 +391,7 @@ print([a] is superset of {2, 3}, [a] is not superset of {9})
 print({1, 2} is disjoint from {3, 4}, [a] is not disjoint from [b])
 print(sorted [each x in [a] where x > 1 give x * 10])
 acc = 0
-for each item in [a] do acc += item
+for each elem in [a] do acc += elem
 print(acc)
 `);
     expect(r.ok, r.error?.message).toBe(true);
@@ -403,7 +431,7 @@ replace "tom" in [ages] with 18
 remove "ria" from [ages]
 print(e, e2, ages["sam"], "bob" in [ages], count 14 in [ages], find all 14 in [ages])
 print(keys of [ages], values of [ages], pairs of [ages])
-print(value of "missing" in [ages] otherwise 0, value of "bob" in [ages] otherwise 0)
+print(look up "missing" in [ages] otherwise 0, look up "bob" in [ages] otherwise 0)
 m = merge [ages] with {"sam": 20, "zoe": 12}
 print(m["sam"], m["zoe"], ages["sam"])
 print(dictionary of [[["x", 1], ["y", 2]]])
@@ -414,9 +442,9 @@ add 30 to [scores["sam"]]
 print(scores["sam"])
 print(each k in [ages] give k)
 print(each k, v in [ages] where v >= 17 give k)
-total = 0
-for each k, v in [ages] do total += v
-print(total)
+ageSum = 0
+for each k, v in [ages] do ageSum += v
+print(ageSum)
 clear [e]
 print(empty [e])
 `);
@@ -473,10 +501,10 @@ remove 20 from [nums]
 replace 1 in [nums] with 7
 swap 1 and 2 in [nums]
 print(nums, find 30 in [nums], count 9 in [nums], first of [nums], last of [nums], empty [nums])
-print(slice [nums] from 2 to 4, take first 2 of [nums], take last 2 of [nums], skip first 3 of [nums])
+print(slice [nums] from 2 to 4, take first 2 of [nums], take last 2 of [nums], drop first 3 of [nums])
 print(each x in [numbers from 1 to 4] where x is odd give x * 10)
-grid = [[1, 2], [3, 4]]
-print(flatten [grid], transpose [grid], column 2 of [grid], unique [[1, 1, 2, 3]])
+board = [[1, 2], [3, 4]]
+print(flatten [board], transpose [board], column 2 of [board], unique [[1, 1, 2, 3]])
 print(join [[1, 2]] with "-", split "a b" by " ", zip [[1, 2]] and [["x", "y"]])
 print(any x in [[1, 8]] where x > 5, all x in [[2, 4]] where x is even)
 print(7 is prime, 9 is not prime, 5 between 1 and 10, gcd of 12 and 18, factorial of 5, digits of 42)
@@ -494,6 +522,26 @@ print(7 is prime, 9 is not prime, 5 between 1 and 10, gcd of 12 and 18, factoria
 
     expect((await run("bad = transpose [[[1, 2], [3]]]")).error?.message).toMatch(/different lengths/i);
     expect((await run("nums = [1]\nremove 9 from [nums]")).error?.message).toMatch(/not found/i);
+
+    // Part 2 clash fixes & copy of
+    expect((await run("x = skip first 2 of [[1, 2, 3]]")).error?.message).toMatch(/drop first/i);
+    expect((await run('d = {"a": 1}\nx = value of "a" in [d] otherwise 0')).error?.message).toMatch(/look up/i);
+    expect((await run("x = all [1, 2]")).error?.message).toMatch(/find all.*remove all.*all x in/i);
+    expect((await run('bad = [1, "a"]\nsort [bad]')).error?.message).toMatch(/numbers with numbers or text with text/i);
+
+    const bwLogic = await run("print(5 between 1 and 10 and 5 is odd, 5 between 1 and 10 and 4 is odd)");
+    expect(bwLogic.ok, bwLogic.error?.message).toBe(true);
+    expect(bwLogic.output).toEqual(["1 0"]);
+
+    const deepCopy = await run(`
+orig = {"list": [[1, 2]], "s": {3}}
+dup = copy of [orig]
+add 99 to [dup["list"][1]]
+add 4 to [dup["s"]]
+print(orig["list"], dup["list"], orig["s"], dup["s"])
+`);
+    expect(deepCopy.ok, deepCopy.error?.message).toBe(true);
+    expect(deepCopy.output).toEqual(["[[1, 2]] [[1, 2, 99]] {3} {3, 4}"]);
   });
 
   it("supports addresses, delete, input retry, until, imports & step mode", async () => {
@@ -692,18 +740,18 @@ try {
 
   it("supports stop, skip, and return inside try and fail blocks", async () => {
     const loopRes = await run(`
-total = 0
+acc = 0
 for i from 1 to 5 do {
     try {
         if i == 2 then { i++; skip }
         if i == 5 then stop
-        total += i
+        acc += i
     } fail if error do {
         put err
     }
     i++
 }
-print(total)
+print(acc)
 `);
     expect(loopRes.ok).toBe(true);
     expect(loopRes.output).toEqual(["8"]);
@@ -744,5 +792,258 @@ print(safeDiv(10, 2), safeDiv(10, 0))
     const assignErr = await run("error = 5");
     expect(assignErr.ok).toBe(false);
     expect(assignErr.error?.message).toMatch(/reserved word/i);
+  });
+});
+
+describe("Arios v12 Part 3: new list, grid, text, number, flow, type & output keywords", () => {
+  it("supports new list & grid keywords", async () => {
+    const r = await run(`
+nums = [4, 1, 3, 2, 5]
+sort [nums] descending
+print(nums, sorted [nums] descending)
+a = [1, 2]
+b = [3, 4]
+print(combine [a] with [b])
+add every item of [b] to [a]
+print(a)
+print(chunk [[1, 2, 3, 4, 5]] by 2)
+print(rotate [[1, 2, 3, 4]] by 1, rotate [[1, 2, 3, 4]] by -1)
+mv = [10, 20, 30, 40, 50]
+move 2 to 4 in [mv]
+print(mv)
+print(find first x in [[1, 2, 5, 8]] where x > 3, find first x in [[1, 2]] where x > 9)
+filledList = new list of size 4 filled with 7
+board = new grid 2 by 3 filled with 0
+board[1][2] = 9
+print(filledList, board, row 1 of [board], size of [board])
+print(product of [[2, 3, 4]], median of [[10, 2, 8]], median of [[1, 2, 3, 4]])
+print(most common in [[2, 3, 2, 3, 4]], running total of [[1, 2, 3, 4]])
+sh = shuffled [nums]
+print(length of [sh])
+shuffle [nums]
+print(length of [nums])
+ri = random item of [nums]
+print(ri in [nums])
+`);
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output).toEqual([
+      "[5, 4, 3, 2, 1] [5, 4, 3, 2, 1]",
+      "[1, 2, 3, 4]",
+      "[1, 2, 3, 4]",
+      "[[1, 2], [3, 4], [5]]",
+      "[2, 3, 4, 1] [4, 1, 2, 3]",
+      "[10, 30, 40, 20, 50]",
+      "5 nothing",
+      "[7, 7, 7, 7] [[0, 9, 0], [0, 0, 0]] [0, 9, 0] [2, 3]",
+      "24 8 2.5",
+      "2 [1, 3, 6, 10]",
+      "5",
+      "5",
+      "1",
+    ]);
+
+    expect((await run("x = random item of [[]]")).error?.message).toMatch(/empty/i);
+    expect((await run("x = size of [[[1, 2], [3]]]")).error?.message).toMatch(/different lengths/i);
+    expect((await run('x = product of [[1, "a"]]')).error?.message).toMatch(/numbers/i);
+  });
+
+  it("supports new text & number keywords and constants", async () => {
+    const r = await run(`
+t = "  Hello World  "
+print(uppercase of [t], lowercase of [t], trimmed [t])
+print(words of [t], characters of "hi", lines of "a\\nb")
+print("arios" starts with "ar", "arios" ends with "os", "arios" contains "io")
+print("A man, a plan, a canal: Panama" is palindrome, "hello" is not palindrome)
+print(floor of 3.9, ceiling of 3.1, sign of -5, sign of 0, sign of 9)
+print(log of 1, log of 1000 base 10)
+print(15 percent of 200)
+print(12 is divisible by 4, 12 is not divisible by 5)
+print(5 is positive, -2 is negative, 3.0 is whole, 3.5 is not whole)
+print(lcm of 4 and 6, sum of digits of 1234, binary of 5, from binary "101")
+print(round [pi] to 2 places, infinity > 1000000)
+`);
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output).toEqual([
+      "  HELLO WORLD     hello world   Hello World",
+      '["Hello", "World"] ["h", "i"] ["a", "b"]',
+      "1 1 1",
+      "1 1",
+      "3 4 -1 0 1",
+      "0 3",
+      "30",
+      "1 1",
+      "1 1 1 1",
+      "12 10 101 5",
+      "3.14 1",
+    ]);
+  });
+
+  it("supports repeat, unless, choose, for each at position, types, nothing, raise, table, inline put, clear & wait", async () => {
+    const r = await run(`
+rep = 0
+repeat 4 times do rep++
+print(rep)
+unless rep > 10 then put low else put high
+grade = 2
+choose [grade] when 1 then put A when 2, 3 then put B else put C
+choose [grade] {
+    when 1 then {
+        put one
+    }
+    when 2 then {
+        put two
+    }
+    else {
+        put other
+    }
+}
+for each fruit at position i in [["apple", "pear"]] do put [i]: [fruit]
+print(type of 5, type of 2.5, type of "hi", type of [[1]], type of {1}, type of {}, type of nothing)
+arrCheck = [1]
+print(5 is integer, 2.5 is decimal, 2.5 is number, "hi" is text, [arrCheck] is list, {1} is set, {} is dictionary, nothing is nothing)
+print(nothing == nothing, not nothing)
+try {
+    raise "custom boom"
+} fail if error do {
+    put raised: [error]
+}
+show [[["Name", "Age"], ["Asha", 19]]] as table
+put without newline: Hello 
+put world!
+d = today
+tm = current time
+print(d contains "-", tm contains ":")
+wait 0.01 seconds
+`);
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output).toEqual([
+      "4",
+      "low",
+      "B",
+      "two",
+      "1: apple",
+      "2: pear",
+      "integer decimal text list set dictionary nothing",
+      "1 1 1 1 1 1 1 1",
+      "1 1",
+      "raised: custom boom",
+      "+------+-----+",
+      "| Name | Age |",
+      "| Asha | 19  |",
+      "+------+-----+",
+      "Hello world!",
+      "1 1",
+    ]);
+
+    const clr = await run("put old\nclear output\nput fresh");
+    expect(clr.ok).toBe(true);
+    expect(clr.output).toEqual(["fresh"]);
+
+    const waitErr = await run("wait 61 seconds");
+    expect(waitErr.ok).toBe(false);
+    expect(waitErr.error?.message).toMatch(/60 seconds/i);
+  });
+});
+
+describe("Arios v12 Part 4: jump and goto", () => {
+  it("supports forward/backward jumps, interactive retry, loop exit, and try cancellation", async () => {
+    const fwd = await run(`
+goto skipHere
+put never
+jump skipHere
+put landed
+`);
+    expect(fwd.ok, fwd.error?.message).toBe(true);
+    expect(fwd.output).toEqual(["landed"]);
+
+    const inputs = ["-2", "0", "18"];
+    let idx = 0;
+    const retry = await run(`
+jump retry
+get age: [age] as integer
+if age < 1 then goto retry
+put ok: [age]
+`, { onInput: async () => inputs[idx++] ?? "18" });
+    expect(retry.ok, retry.error?.message).toBe(true);
+    expect(retry.output).toEqual(["ok: 18"]);
+
+    const outOfLoop = await run(`
+for i from 1 to 5 do {
+    put [i]
+    if i == 2 then goto afterLoop
+    i++
+}
+put skipped
+jump afterLoop
+put done
+`);
+    expect(outOfLoop.ok, outOfLoop.error?.message).toBe(true);
+    expect(outOfLoop.output).toEqual(["1", "2", "done"]);
+
+    const outOfTry = await run(`
+try {
+    put before
+    goto outside
+    put never
+} fail if error do {
+    put wrongFail
+}
+jump outside
+put afterTry
+`);
+    expect(outOfTry.ok, outOfTry.error?.message).toBe(true);
+    expect(outOfTry.output).toEqual(["before", "afterTry"]);
+  });
+
+  it("keeps function labels independent and reports clear errors for invalid jumps", async () => {
+    const fnLabels = await run(`
+helper(x) = {
+    if x == 1 then goto done
+    return 0
+    jump done
+    return 42
+}
+print(helper(1))
+jump done
+put topDone
+`);
+    expect(fnLabels.ok, fnLabels.error?.message).toBe(true);
+    expect(fnLabels.output).toEqual(["42", "topDone"]);
+
+    expect((await run("jump retry\ngoto retri")).error?.message).toMatch(/did you mean 'retry'/i);
+    expect((await run("jump dup\njump dup")).error?.message).toMatch(/Duplicate label/i);
+    expect((await run("goto inner\nif True then {\n    jump inner\n}")).error?.message).toMatch(/into another block/i);
+    expect((await run("f() = {\n    jump insideFn\n    return 1\n}\ngoto insideFn")).error?.message).toMatch(/across function/i);
+    expect((await run("jump BadLabel")).error?.message).toMatch(/lowercase/i);
+    expect((await run("jump count")).error?.message).toMatch(/keyword/i);
+    expect((await run("jump my_label")).error?.message).toMatch(/letters and digits/i);
+    expect((await run("jump 1lbl")).error?.message).toMatch(/number/i);
+
+    const importIso = await run("jump top\nimport <lib>", {
+      onLoadImport: async () => "goto top",
+    });
+    expect(importIso.ok).toBe(false);
+    expect(importIso.error?.message).toMatch(/Unknown label 'top'/i);
+  });
+
+  it("stops endless goto loops with Stop, enforces output limit, and emits steps for jumps", async () => {
+    let ticks = 0;
+    const stopped = await run("jump spin\ngoto spin", {
+      shouldStop: () => ++ticks > 30,
+    });
+    expect(stopped.stopped).toBe(true);
+
+    const flooded = await run("jump spin\nput hi\ngoto spin");
+    expect(flooded.ok).toBe(false);
+    expect(flooded.error?.message).toMatch(/10000/);
+
+    const lines: number[] = [];
+    const stepped = await run("a = 1\ngoto endLbl\na = 2\njump endLbl\nput [a]", {
+      onStep: async (info) => {
+        lines.push(info.line);
+      },
+    });
+    expect(stepped.ok, stepped.error?.message).toBe(true);
+    expect(lines).toEqual([1, 2, 4, 5]);
   });
 });

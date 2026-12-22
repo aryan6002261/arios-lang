@@ -7,11 +7,14 @@ import {
   cloneValue,
   comparePair,
   computeGcd,
+  computeLcm,
   convertInputToBool,
   convertToBool,
   convertToFloat,
   convertToInt,
   convertToStr,
+  deepCopyValue,
+  formatAsTable,
   formatDisplayValue,
   formatRuntimeValue,
   hashableKey,
@@ -23,6 +26,7 @@ import {
   resolveIndex,
   resolveInsertIndex,
   sortListInPlace,
+  typeNameOf,
   valuesEqual,
 } from "./builtins.js";
 import { LanguageError, StoppedError } from "./errors.js";
@@ -52,6 +56,7 @@ export const START_ADDRESS = 1000;
 const YIELD_EVERY_STEPS = 2000;
 
 function cellToRuntimeValue(cell: VariableCell): RuntimeValue {
+  if (cell.type === "nothing") return { type: "nothing", value: null, displayValue: "nothing" };
   if (cell.type === "int") return { type: "int", value: cell.value as number, displayValue: cell.displayValue };
   if (cell.type === "float") return { type: "float", value: cell.value as number, displayValue: cell.displayValue };
   if (cell.type === "str") return { type: "str", value: cell.value as string, displayValue: cell.displayValue };
@@ -89,6 +94,8 @@ function convertByKind(val: RuntimeValue, kind: ConvertKind, line: number, fromI
 
 export async function evaluateAsync(statements: StmtNode[], options: RunOptions = {}): Promise<EvaluateResult> {
   const onOutput = typeof options.onOutput === "function" ? options.onOutput : () => {};
+  const onOutputInline = typeof options.onOutputInline === "function" ? options.onOutputInline : null;
+  const onClearOutput = typeof options.onClearOutput === "function" ? options.onClearOutput : () => {};
   const onInput = typeof options.onInput === "function" ? options.onInput : async () => "";
   const onStep = typeof options.onStep === "function" ? options.onStep : null;
   const onLoadImport = typeof options.onLoadImport === "function" ? options.onLoadImport : null;
@@ -117,13 +124,29 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
   let tryDepth = 0;
   let inInputUntil = false;
   const errorStack: string[] = [];
+  let lineOpen = false;
+  let emittedCount = 0;
 
-  function emitOutput(lineText: string, line: number): void {
-    if (outputLines.length >= MAX_OUTPUT_LINES) {
+  function emitOutput(lineText: string, line: number, newline = true): void {
+    if (emittedCount >= MAX_OUTPUT_LINES) {
       throw new LanguageError(`Output limit reached (stopped at ${MAX_OUTPUT_LINES} lines).`, line || 1, "Evaluator");
     }
-    outputLines.push(lineText);
-    onOutput(lineText);
+    emittedCount++;
+    const appendToLast = lineOpen && outputLines.length > 0;
+    if (appendToLast) {
+      outputLines[outputLines.length - 1] += lineText;
+    } else {
+      outputLines.push(lineText);
+    }
+    lineOpen = !newline;
+    if (onOutputInline) onOutputInline(lineText, newline, appendToLast);
+    else if (newline || !appendToLast) onOutput(appendToLast ? outputLines[outputLines.length - 1] : lineText);
+  }
+
+  function clearAllOutput(): void {
+    outputLines.length = 0;
+    lineOpen = false;
+    onClearOutput();
   }
 
   function snapshotGlobals(): VariableSnapshot[] {
@@ -240,7 +263,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
     if (!isUrl) {
       if (target.includes("..") || target.includes("/") || target.includes("\\") || /^http:/i.test(target)) {
         throw new LanguageError(
-          `Invalid import target '${target}'. Use a library name from public/libraries/ or an https:// link.`,
+          `Invalid import target '${target}'. Use a library name from the libraries folder or an https:// link.`,
           line,
           "Evaluator",
         );
@@ -284,7 +307,10 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
     try {
       const libTokens = tokenize(source);
       const libStmts = parse(libTokens);
-      await execBlock(libStmts, globalScopeObj, true);
+      const libSignal = await execBlock(libStmts, globalScopeObj, true);
+      if (libSignal && libSignal.kind === "goto") {
+        throw new LanguageError(`Cannot jump to label '${libSignal.label}' outside imported file '${target}'.`, libSignal.line, "Evaluator");
+      }
       loadedImports.add(key);
     } catch (err) {
       if (err instanceof LanguageError) {
@@ -407,10 +433,15 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         return { type: "list", value: pairs, displayValue: formatRuntimeValue({ type: "list", value: pairs }) };
       }
 
+      case "COPY_OF": {
+        const target = await evalExpr(node.target, scope);
+        return deepCopyValue(target);
+      }
+
       case "VALUE_OF_IN": {
         const keyVal = await evalExpr(node.keyNode, scope);
         const dictVal = await evalExpr(node.target, scope);
-        if (dictVal.type !== "dict") throw new LanguageError(`'value of ... in ... otherwise ...' requires a dictionary (got '${dictVal.type}').`, node.line, "Evaluator");
+        if (dictVal.type !== "dict") throw new LanguageError(`'look up ... in ... otherwise ...' requires a dictionary (got '${dictVal.type}').`, node.line, "Evaluator");
         const kk = hashableKey(keyVal, "Dictionary key", node.line);
         const entry = dictVal.value.find((e) => e.keyKey === kk);
         if (entry) return cloneValue(entry.value);
@@ -523,6 +554,32 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         const v = await evalExpr(node.target, scope);
         return callSimpleBuiltin("abs", [v], node.line)!;
       }
+      case "NOTHING_LITERAL":
+        return { type: "nothing", value: null, displayValue: "nothing" };
+      case "CONST_PI":
+        return { type: "float", value: Math.PI, displayValue: String(Math.PI) };
+      case "CONST_INF":
+        return { type: "float", value: Infinity, displayValue: "Infinity" };
+      case "TODAY": {
+        const now = new Date();
+        const yyyy = String(now.getFullYear());
+        const mm = String(now.getMonth() + 1).padStart(2, "0");
+        const dd = String(now.getDate()).padStart(2, "0");
+        const txt = `${yyyy}-${mm}-${dd}`;
+        return { type: "str", value: txt, displayValue: txt };
+      }
+      case "CURRENT_TIME": {
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, "0");
+        const mm = String(now.getMinutes()).padStart(2, "0");
+        const ss = String(now.getSeconds()).padStart(2, "0");
+        const txt = `${hh}:${mm}:${ss}`;
+        return { type: "str", value: txt, displayValue: txt };
+      }
+      case "TYPE_OF": {
+        const t = typeNameOf(await evalExpr(node.target, scope));
+        return { type: "str", value: t, displayValue: t };
+      }
       case "SORTED_COPY": {
         const v = await evalExpr(node.target, scope);
         if (v.type !== "list" && v.type !== "set") throw new LanguageError(`'sorted' requires a list or set (got '${v.type}').`, node.line, "Evaluator");
@@ -531,9 +588,310 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           value: v.value.map(cloneValue),
           displayValue: "",
         };
-        sortListInPlace(copiedList, node.line);
+        sortListInPlace(copiedList, node.line, Boolean(node.descending));
         copiedList.displayValue = formatRuntimeValue(copiedList);
         return copiedList;
+      }
+      case "SHUFFLED_COPY": {
+        const v = await evalExpr(node.target, scope);
+        if (v.type !== "list") throw new LanguageError(`'shuffled' requires a list (got '${v.type}').`, node.line, "Evaluator");
+        const arr = v.value.map(cloneValue);
+        for (let i = arr.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = arr[i];
+          arr[i] = arr[j];
+          arr[j] = tmp;
+        }
+        return { type: "list", value: arr, displayValue: formatRuntimeValue({ type: "list", value: arr }) };
+      }
+      case "RANDOM_ITEM_OF": {
+        const v = await evalExpr(node.target, scope);
+        if (v.type !== "list") throw new LanguageError(`'random item of' requires a list (got '${v.type}').`, node.line, "Evaluator");
+        if (v.value.length === 0) throw new LanguageError("Cannot pick a 'random item of' an empty list.", node.line, "Evaluator");
+        const idx = Math.floor(Math.random() * v.value.length);
+        return cloneValue(v.value[idx]);
+      }
+      case "COMBINE_WITH": {
+        const left = await evalExpr(node.left, scope);
+        const right = await evalExpr(node.right, scope);
+        if (left.type !== "list" || right.type !== "list") {
+          throw new LanguageError(`'combine ... with ...' requires two lists (got '${left.type}' and '${right.type}').`, node.line, "Evaluator");
+        }
+        const combined = [...left.value.map(cloneValue), ...right.value.map(cloneValue)];
+        return { type: "list", value: combined, displayValue: formatRuntimeValue({ type: "list", value: combined }) };
+      }
+      case "CHUNK_BY": {
+        const target = await evalExpr(node.target, scope);
+        const sz = await evalExpr(node.sizeNode, scope);
+        if (target.type !== "list") throw new LanguageError(`'chunk' requires a list (got '${target.type}').`, node.line, "Evaluator");
+        if (sz.type !== "int" || sz.value <= 0) throw new LanguageError("'chunk [nums] by N' requires a positive integer chunk size.", node.line, "Evaluator");
+        const chunks: RuntimeValue[] = [];
+        for (let i = 0; i < target.value.length; i += sz.value) {
+          const part = target.value.slice(i, i + sz.value).map(cloneValue);
+          chunks.push({ type: "list", value: part, displayValue: formatRuntimeValue({ type: "list", value: part }) });
+        }
+        return { type: "list", value: chunks, displayValue: formatRuntimeValue({ type: "list", value: chunks }) };
+      }
+      case "ROTATE_BY": {
+        const target = await evalExpr(node.target, scope);
+        const amt = await evalExpr(node.amountNode, scope);
+        if (target.type !== "list") throw new LanguageError(`'rotate' requires a list (got '${target.type}').`, node.line, "Evaluator");
+        if (amt.type !== "int") throw new LanguageError("'rotate [nums] by N' requires an integer.", node.line, "Evaluator");
+        const len = target.value.length;
+        if (len === 0) return { type: "list", value: [], displayValue: "[]" };
+        const shift = ((amt.value % len) + len) % len;
+        const rotated = [...target.value.slice(shift), ...target.value.slice(0, shift)].map(cloneValue);
+        return { type: "list", value: rotated, displayValue: formatRuntimeValue({ type: "list", value: rotated }) };
+      }
+      case "FIND_FIRST_WHERE": {
+        const iterVal = await evalExpr(node.iterNode, scope);
+        if (iterVal.type !== "list" && iterVal.type !== "set" && iterVal.type !== "str") {
+          throw new LanguageError(`'find first ... in ... where ...' requires a list, set, or string (got '${iterVal.type}').`, node.line, "Evaluator");
+        }
+        const items: RuntimeValue[] =
+          iterVal.type === "str"
+            ? Array.from(iterVal.value, (ch) => ({ type: "str" as const, value: ch, displayValue: ch }))
+            : iterVal.value;
+        const childScope: Scope = { vars: new Map(), parent: scope };
+        for (const item of items) {
+          await tick();
+          writeVariable(childScope, node.varName, cloneValue(item));
+          if (BOOL_MODE.isTruthy(await evalExpr(node.condNode, childScope))) {
+            return cloneValue(item);
+          }
+        }
+        return { type: "nothing", value: null, displayValue: "nothing" };
+      }
+      case "NEW_LIST_FILLED": {
+        const sz = await evalExpr(node.sizeNode, scope);
+        const fill = await evalExpr(node.fillNode, scope);
+        if (sz.type !== "int" || sz.value < 0) throw new LanguageError("'new list of size N filled with V' requires a non-negative integer size.", node.line, "Evaluator");
+        const arr: RuntimeValue[] = [];
+        for (let i = 0; i < sz.value; i++) arr.push(deepCopyValue(fill));
+        return { type: "list", value: arr, displayValue: formatRuntimeValue({ type: "list", value: arr }) };
+      }
+      case "NEW_GRID_FILLED": {
+        const rows = await evalExpr(node.rowsNode, scope);
+        const cols = await evalExpr(node.colsNode, scope);
+        const fill = await evalExpr(node.fillNode, scope);
+        if (rows.type !== "int" || rows.value < 0 || cols.type !== "int" || cols.value < 0) {
+          throw new LanguageError("'new grid R by C filled with V' requires non-negative integers for rows and columns.", node.line, "Evaluator");
+        }
+        const grid: RuntimeValue[] = [];
+        for (let r = 0; r < rows.value; r++) {
+          const rowArr: RuntimeValue[] = [];
+          for (let c = 0; c < cols.value; c++) rowArr.push(deepCopyValue(fill));
+          grid.push({ type: "list", value: rowArr, displayValue: formatRuntimeValue({ type: "list", value: rowArr }) });
+        }
+        return { type: "list", value: grid, displayValue: formatRuntimeValue({ type: "list", value: grid }) };
+      }
+      case "ROW_OF": {
+        const rVal = await evalExpr(node.rowNode, scope);
+        const grid = await evalExpr(node.target, scope);
+        if (grid.type !== "list") throw new LanguageError(`'row N of [grid]' requires a list (got '${grid.type}').`, node.line, "Evaluator");
+        const idx = resolveIndex(grid.value.length, rVal, "grid", node.line);
+        return cloneValue(grid.value[idx]);
+      }
+      case "SIZE_OF": {
+        const grid = await evalExpr(node.target, scope);
+        if (grid.type !== "list") throw new LanguageError(`'size of [grid]' requires a 2D list (got '${grid.type}').`, node.line, "Evaluator");
+        const rowCount = grid.value.length;
+        if (rowCount === 0) {
+          const out: RuntimeValue[] = [
+            { type: "int", value: 0, displayValue: "0" },
+            { type: "int", value: 0, displayValue: "0" },
+          ];
+          return { type: "list", value: out, displayValue: "[0, 0]" };
+        }
+        let colCount = -1;
+        for (const r of grid.value) {
+          if (r.type !== "list") throw new LanguageError("'size of [grid]' requires every row to be a list.", node.line, "Evaluator");
+          if (colCount === -1) colCount = r.value.length;
+          else if (r.value.length !== colCount) throw new LanguageError("'size of [grid]' failed: rows have different lengths.", node.line, "Evaluator");
+        }
+        const out: RuntimeValue[] = [
+          { type: "int", value: rowCount, displayValue: String(rowCount) },
+          { type: "int", value: colCount, displayValue: String(colCount) },
+        ];
+        return { type: "list", value: out, displayValue: `[${rowCount}, ${colCount}]` };
+      }
+      case "PRODUCT_OF": {
+        const t = await evalExpr(node.target, scope);
+        if (t.type !== "list" && t.type !== "set") throw new LanguageError(`'product of' requires a list or set (got '${t.type}').`, node.line, "Evaluator");
+        if (t.value.length === 0) throw new LanguageError("Cannot compute 'product of' an empty list.", node.line, "Evaluator");
+        let prod = 1;
+        let hasFloat = false;
+        for (const item of t.value) {
+          if (!isNumeric(item)) throw new LanguageError("'product of' requires all items to be numbers.", node.line, "Evaluator");
+          if (item.type === "float") hasFloat = true;
+          prod *= item.value;
+        }
+        const clean = prod === 0 ? 0 : prod;
+        const dt = hasFloat || !Number.isInteger(clean) ? "float" : "int";
+        return { type: dt, value: clean, displayValue: formatDisplayValue(dt, clean) };
+      }
+      case "MEDIAN_OF": {
+        const t = await evalExpr(node.target, scope);
+        if (t.type !== "list" && t.type !== "set") throw new LanguageError(`'median of' requires a list or set (got '${t.type}').`, node.line, "Evaluator");
+        if (t.value.length === 0) throw new LanguageError("Cannot compute 'median of' an empty list.", node.line, "Evaluator");
+        const nums: number[] = [];
+        for (const item of t.value) {
+          if (!isNumeric(item)) throw new LanguageError("'median of' requires all items to be numbers.", node.line, "Evaluator");
+          nums.push(item.value);
+        }
+        nums.sort((a, b) => a - b);
+        const mid = Math.floor(nums.length / 2);
+        const val = nums.length % 2 === 1 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
+        const dt = Number.isInteger(val) && Number.isSafeInteger(val) ? "int" : "float";
+        return { type: dt, value: val, displayValue: formatDisplayValue(dt, val) };
+      }
+      case "MOST_COMMON_IN": {
+        const t = await evalExpr(node.target, scope);
+        if (t.type !== "list") throw new LanguageError(`'most common in' requires a list (got '${t.type}').`, node.line, "Evaluator");
+        if (t.value.length === 0) throw new LanguageError("Cannot find 'most common in' an empty list.", node.line, "Evaluator");
+        let bestItem = t.value[0];
+        let bestCount = 0;
+        for (let i = 0; i < t.value.length; i++) {
+          let c = 0;
+          for (let j = 0; j < t.value.length; j++) {
+            if (valuesEqual(t.value[i], t.value[j])) c++;
+          }
+          if (c > bestCount) {
+            bestCount = c;
+            bestItem = t.value[i];
+          }
+        }
+        return cloneValue(bestItem);
+      }
+      case "RUNNING_TOTAL_OF": {
+        const t = await evalExpr(node.target, scope);
+        if (t.type !== "list") throw new LanguageError(`'running total of' requires a list (got '${t.type}').`, node.line, "Evaluator");
+        let acc = 0;
+        let hasFloat = false;
+        const out: RuntimeValue[] = [];
+        for (const item of t.value) {
+          if (!isNumeric(item)) throw new LanguageError("'running total of' requires all items to be numbers.", node.line, "Evaluator");
+          if (item.type === "float") hasFloat = true;
+          acc += item.value;
+          const dt = hasFloat || !Number.isInteger(acc) ? "float" : "int";
+          out.push({ type: dt, value: acc, displayValue: formatDisplayValue(dt, acc) });
+        }
+        return { type: "list", value: out, displayValue: formatRuntimeValue({ type: "list", value: out }) };
+      }
+      case "TEXT_OP": {
+        const t = await evalExpr(node.target, scope);
+        if (t.type !== "str") throw new LanguageError(`'${node.op}' requires text (got '${t.type}').`, node.line, "Evaluator");
+        if (node.op === "uppercase") {
+          const s = t.value.toUpperCase();
+          return { type: "str", value: s, displayValue: s };
+        }
+        if (node.op === "lowercase") {
+          const s = t.value.toLowerCase();
+          return { type: "str", value: s, displayValue: s };
+        }
+        if (node.op === "trimmed") {
+          const s = t.value.trim();
+          return { type: "str", value: s, displayValue: s };
+        }
+        if (node.op === "words") {
+          const parts = t.value.trim() ? t.value.trim().split(/\s+/) : [];
+          const items: RuntimeValue[] = parts.map((p) => ({ type: "str", value: p, displayValue: p }));
+          return { type: "list", value: items, displayValue: formatRuntimeValue({ type: "list", value: items }) };
+        }
+        if (node.op === "characters") {
+          const items: RuntimeValue[] = Array.from(t.value, (ch) => ({ type: "str", value: ch, displayValue: ch }));
+          return { type: "list", value: items, displayValue: formatRuntimeValue({ type: "list", value: items }) };
+        }
+        const lineItems: RuntimeValue[] = t.value.split(/\r?\n/).map((ln) => ({ type: "str", value: ln, displayValue: ln }));
+        return { type: "list", value: lineItems, displayValue: formatRuntimeValue({ type: "list", value: lineItems }) };
+      }
+      case "BINARY_CHECK": {
+        const left = await evalExpr(node.left, scope);
+        const right = await evalExpr(node.right, scope);
+        if (node.op === "starts with" || node.op === "ends with" || node.op === "contains") {
+          if (left.type !== "str" || right.type !== "str") {
+            throw new LanguageError(`'${node.op}' requires text on both sides (got '${left.type}' and '${right.type}').`, node.line, "Evaluator");
+          }
+          const ok =
+            node.op === "starts with"
+              ? left.value.startsWith(right.value)
+              : node.op === "ends with"
+                ? left.value.endsWith(right.value)
+                : left.value.includes(right.value);
+          return BOOL_MODE.make(ok);
+        }
+        if (!isNumeric(left) || !isNumeric(right)) {
+          throw new LanguageError(`'${node.op}' requires numbers on both sides.`, node.line, "Evaluator");
+        }
+        if (right.value === 0) throw new LanguageError("Cannot check divisibility by zero.", node.line, "Evaluator");
+        const div = left.value % right.value === 0;
+        return BOOL_MODE.make(node.op === "is divisible by" ? div : !div);
+      }
+      case "MATH_UNARY": {
+        const v = await evalExpr(node.target, scope);
+        if (!isNumeric(v)) throw new LanguageError(`'${node.op} of' requires a number (got '${v.type}').`, node.line, "Evaluator");
+        const res = node.op === "floor" ? Math.floor(v.value) : node.op === "ceiling" ? Math.ceil(v.value) : v.value > 0 ? 1 : v.value < 0 ? -1 : 0;
+        return { type: "int", value: res === 0 ? 0 : res, displayValue: String(res === 0 ? 0 : res) };
+      }
+      case "LOG_OF": {
+        const v = await evalExpr(node.valueNode, scope);
+        if (!isNumeric(v)) throw new LanguageError(`'log of' requires a number (got '${v.type}').`, node.line, "Evaluator");
+        if (v.value <= 0) throw new LanguageError("'log of' requires a positive number.", node.line, "Evaluator");
+        let res: number;
+        if (node.baseNode) {
+          const b = await evalExpr(node.baseNode, scope);
+          if (!isNumeric(b) || b.value <= 0 || b.value === 1) {
+            throw new LanguageError("Log base must be a positive number other than 1.", node.line, "Evaluator");
+          }
+          res = Math.log(v.value) / Math.log(b.value);
+        } else {
+          res = Math.log(v.value);
+        }
+        // Clean floating-point artifacts like log(1000)/log(10) = 2.9999999999999996
+        const nearInt = Math.round(res);
+        if (Math.abs(res - nearInt) < 1e-12 && Number.isSafeInteger(nearInt)) {
+          return { type: "int", value: nearInt, displayValue: String(nearInt) };
+        }
+        return { type: "float", value: res, displayValue: formatDisplayValue("float", res) };
+      }
+      case "PERCENT_OF": {
+        const pct = await evalExpr(node.pctNode, scope);
+        const tot = await evalExpr(node.totalNode, scope);
+        if (!isNumeric(pct) || !isNumeric(tot)) throw new LanguageError("'percent of' requires numbers.", node.line, "Evaluator");
+        const res = (pct.value / 100) * tot.value;
+        const clean = res === 0 ? 0 : res;
+        if (Number.isInteger(clean) && Number.isSafeInteger(clean)) return { type: "int", value: clean, displayValue: String(clean) };
+        return { type: "float", value: clean, displayValue: formatDisplayValue("float", clean) };
+      }
+      case "LCM_OF": {
+        const a = await evalExpr(node.a, scope);
+        const b = await evalExpr(node.b, scope);
+        if (a.type !== "int" || b.type !== "int") throw new LanguageError("'lcm of' requires two integers.", node.line, "Evaluator");
+        const res = computeLcm(a.value, b.value);
+        return { type: "int", value: res, displayValue: String(res) };
+      }
+      case "SUM_OF_DIGITS": {
+        const n = await evalExpr(node.n, scope);
+        if (n.type !== "int") throw new LanguageError("'sum of digits of' requires an integer.", node.line, "Evaluator");
+        const s = String(Math.abs(n.value)).split("").reduce((acc, d) => acc + Number(d), 0);
+        return { type: "int", value: s, displayValue: String(s) };
+      }
+      case "BINARY_OF": {
+        const n = await evalExpr(node.n, scope);
+        if (n.type !== "int") throw new LanguageError("'binary of' requires an integer.", node.line, "Evaluator");
+        const s = n.value < 0 ? `-${Math.abs(n.value).toString(2)}` : n.value.toString(2);
+        return { type: "str", value: s, displayValue: s };
+      }
+      case "FROM_BINARY": {
+        const t = await evalExpr(node.textNode, scope);
+        if (t.type !== "str") throw new LanguageError("'from binary' requires text.", node.line, "Evaluator");
+        const cleaned = t.value.trim();
+        if (!/^-?[01]+$/.test(cleaned)) {
+          throw new LanguageError(`Invalid binary text '${t.value}'. Only 0 and 1 are allowed.`, node.line, "Evaluator");
+        }
+        const neg = cleaned.startsWith("-");
+        const val = parseInt(neg ? cleaned.slice(1) : cleaned, 2) * (neg ? -1 : 1);
+        return { type: "int", value: val === 0 ? 0 : val, displayValue: String(val === 0 ? 0 : val) };
       }
       case "REVERSED_COPY": {
         const v = await evalExpr(node.target, scope);
@@ -585,6 +943,42 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
 
       case "NUMBER_PROP": {
         const val = await evalExpr(node.operand, scope);
+        // Type checks work on any value
+        if (node.op === "is integer") return BOOL_MODE.make(val.type === "int");
+        if (node.op === "is not integer") return BOOL_MODE.make(val.type !== "int");
+        if (node.op === "is decimal") return BOOL_MODE.make(val.type === "float");
+        if (node.op === "is not decimal") return BOOL_MODE.make(val.type !== "float");
+        if (node.op === "is number") return BOOL_MODE.make(val.type === "int" || val.type === "float");
+        if (node.op === "is not number") return BOOL_MODE.make(val.type !== "int" && val.type !== "float");
+        if (node.op === "is text") return BOOL_MODE.make(val.type === "str");
+        if (node.op === "is not text") return BOOL_MODE.make(val.type !== "str");
+        if (node.op === "is list") return BOOL_MODE.make(val.type === "list");
+        if (node.op === "is not list") return BOOL_MODE.make(val.type !== "list");
+        if (node.op === "is set") return BOOL_MODE.make(val.type === "set");
+        if (node.op === "is not set") return BOOL_MODE.make(val.type !== "set");
+        if (node.op === "is dictionary") return BOOL_MODE.make(val.type === "dict");
+        if (node.op === "is not dictionary") return BOOL_MODE.make(val.type !== "dict");
+        if (node.op === "is nothing") return BOOL_MODE.make(val.type === "nothing");
+        if (node.op === "is not nothing") return BOOL_MODE.make(val.type !== "nothing");
+        if (node.op === "is palindrome" || node.op === "is not palindrome") {
+          if (val.type !== "str") throw new LanguageError(`'${node.op}' requires text (got '${val.type}').`, node.line, "Evaluator");
+          const cleaned = val.value.toLowerCase().replace(/[^a-z0-9]/g, "");
+          const isPal = cleaned === Array.from(cleaned).reverse().join("");
+          return BOOL_MODE.make(node.op === "is palindrome" ? isPal : !isPal);
+        }
+        if (node.op === "is positive" || node.op === "is not positive") {
+          if (!isNumeric(val)) throw new LanguageError(`'${node.op}' requires a number (got '${val.type}').`, node.line, "Evaluator");
+          return BOOL_MODE.make(node.op === "is positive" ? val.value > 0 : val.value <= 0);
+        }
+        if (node.op === "is negative" || node.op === "is not negative") {
+          if (!isNumeric(val)) throw new LanguageError(`'${node.op}' requires a number (got '${val.type}').`, node.line, "Evaluator");
+          return BOOL_MODE.make(node.op === "is negative" ? val.value < 0 : val.value >= 0);
+        }
+        if (node.op === "is whole" || node.op === "is not whole") {
+          if (!isNumeric(val)) throw new LanguageError(`'${node.op}' requires a number (got '${val.type}').`, node.line, "Evaluator");
+          const isWh = Number.isInteger(val.value);
+          return BOOL_MODE.make(node.op === "is whole" ? isWh : !isWh);
+        }
         if (val.type !== "int") throw new LanguageError(`'${node.op}' requires an integer (got '${val.type}').`, node.line, "Evaluator");
         if (node.op === "is even") return BOOL_MODE.make(val.value % 2 === 0);
         if (node.op === "is not even") return BOOL_MODE.make(val.value % 2 !== 0);
@@ -728,8 +1122,8 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
       case "SKIP_FIRST_KW": {
         const nVal = await evalExpr(node.countNode, scope);
         const target = await evalExpr(node.target, scope);
-        if (nVal.type !== "int" || nVal.value < 0) throw new LanguageError("'skip first' requires a non-negative integer.", node.line, "Evaluator");
-        if (target.type !== "list" && target.type !== "str") throw new LanguageError("'skip first' requires a list or string.", node.line, "Evaluator");
+        if (nVal.type !== "int" || nVal.value < 0) throw new LanguageError("'drop first' requires a non-negative integer.", node.line, "Evaluator");
+        if (target.type !== "list" && target.type !== "str") throw new LanguageError("'drop first' requires a list or string.", node.line, "Evaluator");
         if (target.type === "str") {
           const s = target.value.slice(nVal.value);
           return { type: "str", value: s, displayValue: s };
@@ -1057,6 +1451,9 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         try {
           const signal = await execBlock(fn.body, localScope, false);
           if (signal && signal.kind === "return") return signal.value;
+          if (signal && signal.kind === "goto") {
+            throw new LanguageError(`Cannot jump to label '${signal.label}' outside function '${fn.name}'.`, signal.line, "Evaluator");
+          }
         } finally {
           callDepth--;
           for (const cell of localScope.vars.values()) memory.delete(cell.address);
@@ -1068,13 +1465,22 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
   }
 
   async function execBlock(stmtList: StmtNode[], scope: Scope, isImport: boolean): Promise<FlowSignal | null> {
-    for (const stmt of stmtList) {
+    const localLabels = new Map<string, number>();
+    for (let li = 0; li < stmtList.length; li++) {
+      const s = stmtList[li];
+      if (s.type === "JUMP_LABEL") localLabels.set(s.label, li);
+    }
+
+    for (let stmtIdx = 0; stmtIdx < stmtList.length; stmtIdx++) {
+      const stmt = stmtList[stmtIdx];
       await tick();
 
       if (onStep && !isImport) {
         await onStep({ line: stmt.line, variables: snapshotGlobals(), functions: snapshotFunctions() });
         if (shouldStop()) throw new StoppedError();
       }
+
+      let pendingSignal: FlowSignal | null = null;
 
       switch (stmt.type) {
         case "IMPORT":
@@ -1123,8 +1529,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           let caughtError: LanguageError | null = null;
           tryDepth++;
           try {
-            const signal = await execBlock(stmt.tryBody, scope, isImport);
-            if (signal) return signal;
+            pendingSignal = await execBlock(stmt.tryBody, scope, isImport);
           } catch (err) {
             if (err instanceof StoppedError) throw err;
             if (err instanceof LanguageError && err.stage !== "Lexer" && err.stage !== "Parser") caughtError = err;
@@ -1132,11 +1537,10 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           } finally {
             tryDepth--;
           }
-          if (caughtError !== null) {
+          if (!pendingSignal && caughtError !== null) {
             errorStack.push(caughtError.message);
             try {
-              const failSignal = await execBlock(stmt.failBody, scope, isImport);
-              if (failSignal) return failSignal;
+              pendingSignal = await execBlock(stmt.failBody, scope, isImport);
             } finally {
               errorStack.pop();
             }
@@ -1157,9 +1561,135 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         case "SORT_IN_PLACE": {
           const t = await evalExpr(stmt.target, scope);
           if (t.type !== "list") throw new LanguageError(`'sort [list]' requires a list (got '${t.type}'). Use 'sorted [s]' to get a sorted list from a set.`, stmt.line, "Evaluator");
-          sortListInPlace(t, stmt.line);
+          sortListInPlace(t, stmt.line, Boolean(stmt.descending));
           break;
         }
+
+        case "SHUFFLE_IN_PLACE": {
+          const t = await evalExpr(stmt.target, scope);
+          if (t.type !== "list") throw new LanguageError(`'shuffle [list]' requires a list (got '${t.type}').`, stmt.line, "Evaluator");
+          for (let i = t.value.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            const tmp = t.value[i];
+            t.value[i] = t.value[j];
+            t.value[j] = tmp;
+          }
+          break;
+        }
+
+        case "ADD_EVERY_TO": {
+          const srcVal = await evalExpr(stmt.sourceNode, scope);
+          const dstVal = await evalExpr(stmt.target, scope);
+          if (srcVal.type !== "list" && srcVal.type !== "set") {
+            throw new LanguageError(`'add every item of [b] to [a]' requires a list or set source (got '${srcVal.type}').`, stmt.line, "Evaluator");
+          }
+          if (dstVal.type === "list") {
+            for (const item of srcVal.value) dstVal.value.push(cloneValue(item));
+          } else if (dstVal.type === "set") {
+            for (const item of srcVal.value) {
+              const k = hashableKey(item, "Set items", stmt.line);
+              if (!dstVal.keys.has(k)) {
+                dstVal.keys.add(k);
+                dstVal.value.push(cloneValue(item));
+              }
+            }
+          } else {
+            throw new LanguageError(`'add every item of [b] to [a]' requires a list or set target (got '${dstVal.type}').`, stmt.line, "Evaluator");
+          }
+          break;
+        }
+
+        case "MOVE_IN_LIST": {
+          const listVal = await evalExpr(stmt.target, scope);
+          if (listVal.type !== "list") throw new LanguageError(`'move ... to ... in [list]' requires a list (got '${listVal.type}').`, stmt.line, "Evaluator");
+          const fromIdx = resolveIndex(listVal.value.length, await evalExpr(stmt.fromNode, scope), "list", stmt.line);
+          const toIdx = resolveIndex(listVal.value.length, await evalExpr(stmt.toNode, scope), "list", stmt.line);
+          const [moved] = listVal.value.splice(fromIdx, 1);
+          listVal.value.splice(toIdx, 0, moved);
+          break;
+        }
+
+        case "RAISE": {
+          const msgVal = await evalExpr(stmt.messageNode, scope);
+          const msgText = formatRuntimeValue(msgVal, false);
+          throw new LanguageError(msgText, stmt.line, "Evaluator");
+        }
+
+        case "SHOW_TABLE": {
+          const tableText = formatAsTable(await evalExpr(stmt.target, scope), stmt.line);
+          for (const rowLine of tableText.split("\n")) {
+            emitOutput(rowLine, stmt.line);
+          }
+          break;
+        }
+
+        case "CLEAR_OUTPUT": {
+          clearAllOutput();
+          break;
+        }
+
+        case "WAIT_SECONDS": {
+          const secVal = await evalExpr(stmt.secondsNode, scope);
+          if (!isNumeric(secVal) || secVal.value < 0) {
+            throw new LanguageError("'wait N seconds' requires a non-negative number of seconds.", stmt.line, "Evaluator");
+          }
+          if (secVal.value > 60) {
+            throw new LanguageError("A single 'wait' cannot be longer than 60 seconds.", stmt.line, "Evaluator");
+          }
+          const deadline = Date.now() + secVal.value * 1000;
+          while (Date.now() < deadline) {
+            if (shouldStop()) throw new StoppedError();
+            const remaining = Math.min(50, deadline - Date.now());
+            if (remaining > 0) await new Promise<void>((resolve) => setTimeout(resolve, remaining));
+          }
+          if (shouldStop()) throw new StoppedError();
+          break;
+        }
+
+        case "CHOOSE": {
+          const targetVal = await evalExpr(stmt.targetNode, scope);
+          let matched = false;
+          for (const br of stmt.branches) {
+            for (const mv of br.matchValues) {
+              if (valuesEqual(targetVal, await evalExpr(mv, scope))) {
+                matched = true;
+                pendingSignal = await execBlock(br.body, scope, isImport);
+                break;
+              }
+            }
+            if (matched) break;
+          }
+          if (!matched && stmt.elseBody) {
+            pendingSignal = await execBlock(stmt.elseBody, scope, isImport);
+          }
+          break;
+        }
+
+        case "REPEAT_TIMES": {
+          const countVal = await evalExpr(stmt.countNode, scope);
+          if (countVal.type !== "int" || countVal.value < 0) {
+            throw new LanguageError("'repeat N times do ...' requires a non-negative integer.", stmt.line, "Evaluator");
+          }
+          for (let r = 0; r < countVal.value; r++) {
+            await tick();
+            const signal = await execBlock(stmt.body, scope, isImport);
+            if (signal) {
+              if (signal.kind === "stop") break;
+              if (signal.kind === "skip") continue;
+              pendingSignal = signal;
+              break;
+            }
+          }
+          break;
+        }
+
+        case "JUMP_LABEL":
+          // Marker only — does nothing during normal execution.
+          break;
+
+        case "GOTO":
+          pendingSignal = { kind: "goto", label: stmt.label, line: stmt.line };
+          break;
 
         case "REVERSE_IN_PLACE": {
           const t = await evalExpr(stmt.target, scope);
@@ -1434,7 +1964,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
             if (part.kind === "text") lineText += part.value;
             else lineText += formatRuntimeValue(await evalExpr(part.node, scope), false);
           }
-          emitOutput(lineText, stmt.line);
+          emitOutput(lineText, stmt.line, !stmt.noNewline);
           break;
         }
 
@@ -1472,14 +2002,12 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           for (const branch of stmt.branches) {
             if (BOOL_MODE.isTruthy(await evalExpr(branch.condition, scope))) {
               ranBranch = true;
-              const signal = await execBlock(branch.body, scope, isImport);
-              if (signal) return signal;
+              pendingSignal = await execBlock(branch.body, scope, isImport);
               break;
             }
           }
           if (!ranBranch && stmt.elseBody) {
-            const signal = await execBlock(stmt.elseBody, scope, isImport);
-            if (signal) return signal;
+            pendingSignal = await execBlock(stmt.elseBody, scope, isImport);
           }
           break;
         }
@@ -1491,7 +2019,8 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
             if (signal) {
               if (signal.kind === "stop") break;
               if (signal.kind === "skip") continue;
-              return signal;
+              pendingSignal = signal;
+              break;
             }
           }
           break;
@@ -1512,15 +2041,18 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
             throw new LanguageError(`'for each' requires a list, set, dictionary, or string (got '${iterVal.type}').`, stmt.line, "Evaluator");
           }
 
-          for (const row of rows) {
+          for (let idx = 0; idx < rows.length; idx++) {
+            const row = rows[idx];
             await tick();
             writeVariable(scope, stmt.varName, cloneValue(row.key));
             if (stmt.valueVarName && row.value) writeVariable(scope, stmt.valueVarName, cloneValue(row.value));
+            if (stmt.posVarName) writeVariable(scope, stmt.posVarName, { type: "int", value: idx + 1, displayValue: String(idx + 1) });
             const signal = await execBlock(stmt.body, scope, isImport);
             if (signal) {
               if (signal.kind === "stop") break;
               if (signal.kind === "skip") continue;
-              return signal;
+              pendingSignal = signal;
+              break;
             }
           }
           break;
@@ -1539,7 +2071,8 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
               if (signal) {
                 if (signal.kind === "stop") break;
                 if (signal.kind === "skip") continue;
-                return signal;
+                pendingSignal = signal;
+                break;
               }
             }
           } else {
@@ -1558,12 +2091,22 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
               if (signal) {
                 if (signal.kind === "stop") break;
                 if (signal.kind === "skip") continue;
-                return signal;
+                pendingSignal = signal;
+                break;
               }
             }
           }
           break;
         }
+      }
+
+      if (pendingSignal) {
+        if (pendingSignal.kind === "goto" && localLabels.has(pendingSignal.label)) {
+          await tick();
+          stmtIdx = localLabels.get(pendingSignal.label)! - 1;
+          continue;
+        }
+        return pendingSignal;
       }
     }
     return null;

@@ -13,8 +13,8 @@ import { findBestMatches, getErrorHint } from "./helperBot.js";
 import { renderHighlightedCode } from "./highlight.js";
 import { KEYWORD_DOCS, type KeywordDoc } from "./keywordDocs.js";
 
-const STORAGE_KEY = "arios-v11-code";
-const LEGACY_STORAGE_KEYS = ["arios-v10-code", "arios-v9-code", "arios-v8-code", "arios-v7-code"];
+const STORAGE_KEY = "arios-v12-code";
+const LEGACY_STORAGE_KEYS = ["arios-v11-code", "arios-v10-code", "arios-v9-code", "arios-v8-code", "arios-v7-code"];
 const SHARE_WARN_LENGTH = 2000;
 const SHARE_MAX_LENGTH = 8000;
 
@@ -248,7 +248,7 @@ async function loadImportSource(req: Pick<ImportRequest, "target" | "isUrl">): P
         `Could not fetch "${req.target}". The other website may block cross-origin requests (CORS) or be unreachable.`,
       );
     }
-    throw new Error(`Could not fetch local library "${fetchUrl}". Make sure the file exists in public/libraries/.`);
+    throw new Error(`Could not fetch local library "${fetchUrl}". Make sure the file exists in the libraries folder.`);
   }
 
   if (!resp.ok) {
@@ -281,12 +281,16 @@ function ensureOutputStarted(): void {
   }
 }
 
-function appendOutputLine(text: string): void {
+function appendOutputLine(text: string, appendToLast = false): void {
   ensureOutputStarted();
-  const div = document.createElement("div");
-  div.className = "output-line";
-  div.textContent = text;
-  outputArea.appendChild(div);
+  if (appendToLast && outputArea.lastElementChild?.classList.contains("output-line")) {
+    outputArea.lastElementChild.textContent = (outputArea.lastElementChild.textContent ?? "") + text;
+  } else {
+    const div = document.createElement("div");
+    div.className = "output-line";
+    div.textContent = text;
+    outputArea.appendChild(div);
+  }
   outputArea.scrollTop = outputArea.scrollHeight;
 }
 
@@ -581,7 +585,9 @@ function startExecution(stepMode: boolean): void {
     const msg = event.data;
 
     if (msg.type === "output") {
-      appendOutputLine(msg.text);
+      appendOutputLine(msg.text, Boolean(msg.appendToLast));
+    } else if (msg.type === "clearOutput") {
+      clearOutput("");
     } else if (msg.type === "inputRequest") {
       const value = await promptInlineInput(msg);
       if (activeWorker === worker) {
@@ -932,6 +938,7 @@ renderHelperMatches("");
 // Startup
 function bootstrapApp(): void {
   const hash = window.location.hash || "";
+  sharedNotice.classList.add("d-none");
 
   if (hash.startsWith("#z=") || hash.startsWith("#code=")) {
     try {
@@ -1001,7 +1008,7 @@ function bootstrapApp(): void {
     renderHighlightedCode(editor.value, highlightLayer);
     renderStatusIdle();
   } else {
-    loadExample("v11Showcase");
+    loadExample("wordCounter");
     startExecution(false);
   }
 }

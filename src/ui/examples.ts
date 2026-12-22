@@ -16,7 +16,7 @@ put sqrt of 9: [square root of 9], round: [round 3.14159 to 2 places]
 ages = {"sam": 15}
 add "ria" as 14 to [ages]
 put find 14: [find all 14 in [ages]]
-put safe lookup: [value of "bob" in [ages] otherwise 0]`,
+put safe lookup: [look up "bob" in [ages] otherwise 0]`,
 
   setsDemo: `a = {1, 2, 3}
 b = {3, 4, 5}
@@ -36,7 +36,7 @@ put sorted: [sorted [a]], list: [list of [a]], set from list: [set of [[5, 5, 2]
 add "bob" as 14 to [ages]
 replace "bob" in [ages] with 15
 put ages: [ages]
-put sam: [ages["sam"]], safe: [value of "zoe" in [ages] otherwise 0]
+put sam: [ages["sam"]], safe: [look up "zoe" in [ages] otherwise 0]
 put keys: [keys of [ages]], values: [values of [ages]]
 put pairs: [pairs of [ages]]
 put find all 15: [find all 15 in [ages]], count 15: [count 15 in [ages]]
@@ -80,32 +80,32 @@ put find all 'a': [find all "a" in [msg]]
 replace all "a" with "o" in [msg]
 put replaced text: [msg]
 
-grid = [[1, 2], [3, 4]]
-add 5 to [grid[2]]
-put grid cell [grid[2][3]], grid=[grid]`,
+board = [[1, 2], [3, 4]]
+add 5 to [board[2]]
+put grid cell [board[2][3]], board=[board]`,
 
   slicingCompDemo: `nums = numbers from 1 to 9
 put inclusive slice [nums[2:4]], step [nums[1:9:2]]
 put slice kw: [slice [nums] from 2 to 6 step 2]
 put take first 3: [take first 3 of [nums]]
 put take last 3: [take last 3 of [nums]]
-put skip first 5: [skip first 5 of [nums]]
+put drop first 5: [drop first 5 of [nums]]
 
 put squares: [each x in [numbers from 1 to 5] give x * x]
 put evens: [each x in [nums] where x is even]
 put doubled big: [each x in [nums] where x > 5 give x * 2]
 
-grid = [[1, 2], [3, 4, 5]]
-put row sums: [each row in [grid] give sum of [row]]
+board = [[1, 2], [3, 4, 5]]
+put row sums: [each gRow in [board] give sum of [gRow]]
 
 listA = [1, 2, 3]
 listB = [10, 20, 30]
 put paired sum: [each a in [listA], b in [listB] give a + b]`,
 
-  problemSolvingDemo: `grid = [[1, 2, 3], [4, 5, 6]]
-put flatten: [flatten [grid]]
-put transpose: [transpose [grid]]
-put column 2: [column 2 of [grid]]
+  problemSolvingDemo: `board = [[1, 2, 3], [4, 5, 6]]
+put flatten: [flatten [board]]
+put transpose: [transpose [board]]
+put column 2: [column 2 of [board]]
 
 put unique: [unique [[1, 2, 1, 3, 2, 4]]]
 put joined: [join [[10, 20, 30]] with ", "]
@@ -185,18 +185,18 @@ temp = random number from 20.0 to 35.0
 put dice roll: [roll]
 put random decimal: [temp]`,
 
-  repeatLoopDemo: `count = 0
-for 1 to 6 do count++
-put repeated [count] times!
+  repeatLoopDemo: `repCount = 0
+for 1 to 6 do repCount++
+put repeated [repCount] times!
 
 for 1 to 3 do put Hip hip hooray!
 
 for each fruit in [["apple", "mango", "fig"]] do print(fruit)`,
 
-  addressDemo: `value = 5
-address = #value
+  addressDemo: `num = 5
+address = #num
 @address = 10
-put value is [value]
+put num is [num]
 put via address: [@address]
 
 swapAddr(x, y) = {
@@ -228,8 +228,8 @@ put Hello [name]! Age [age], score [score], from [city].
 put Next year you will be [age + 1].`,
 
   loopsV6: `for i from 1 to 5 do put i = [i]; i++
-for j, count from 1 to 10 do j += 2; count += 3
-put multi-counter: j=[j], count=[count]
+for j, counter from 1 to 10 do j += 2; counter += 3
+put multi-counter: j=[j], counter=[counter]
 for down from 3 to 1 do put down=[down]; down--
 oddSum = 0
 for k from 1 to 8 do {
@@ -314,13 +314,13 @@ greeting = "Hi, " + "Arios!"
 put [greeting] a=[a], b=[b], d=[d]`,
 
   funcOneline: `double(x) = x * 2
-add(a, b) = a + b
-average(a, b) = (a + b) / 2
+plus(a, b) = a + b
+meanOf(a, b) = (a + b) / 2
 ten() = 10
 makeSet() = ({1, 2})
-sumResult = add(2, 3)
-nested = add(double(4), ten())
-avg = average(10, 15)
+sumResult = plus(2, 3)
+nested = plus(double(4), ten())
+avg = meanOf(10, 15)
 put sum=[sumResult], nested=[nested], avg=[avg], set=[makeSet()]`,
 
   funcMultiline: `taxRate = 0.1
@@ -328,8 +328,8 @@ checkout(price, qty) = {
     subtotal = price * qty
     tax = subtotal * taxRate
     taxRate = 999
-    total = subtotal + tax
-    return total
+    grandTotal = subtotal + tax
+    return grandTotal
 }
 orderTotal = checkout(50, 3)
 put orderTotal=[orderTotal], outer taxRate=[taxRate]`,
@@ -344,7 +344,124 @@ score = 100
 perfect = 100.0
 put [name] ([age]), gpa=[gpa]`,
 
-  importTemplateDemo: `<-- Loads public/libraries/template.ars -->
+  wordCounter: `<-- Word Counter: split, set of, dictionary, try -->
+sample = "apple banana apple cherry banana apple"
+tokens = split [lowercase of [sample]] by " "
+vocab = set of [tokens]
+counts = {}
+for each w in [tokens] do {
+    try {
+        prev = look up [w] in [counts] otherwise 0
+        counts[w] = prev + 1
+    } fail if error do {
+        put problem counting [w]: [error]
+    }
+}
+put unique words: [sorted [vocab]]
+show [pairs of [counts]] as table`,
+
+  gradeBook: `<-- Grade Book: dictionary, comprehension, find all -->
+marks = {"asha": 92, "ravi": 78, "maya": 92, "leo": 64}
+topScore = largest of [values of [marks]]
+honors = each student, sc in [marks] where sc >= 80 give student
+topStudents = find all [topScore] in [marks]
+put honors: [honors]
+put top score ([topScore]): [topStudents]
+put average: [average of [values of [marks]]]`,
+
+  gridWork: `<-- Grid Work: new grid, transpose, flatten, add at a position -->
+board = new grid 2 by 3 filled with 0
+board[1] = [1, 2, 3]
+board[2] = [4, 5, 6]
+show [board] as table
+put size: [size of [board]]
+put row 2: [row 2 of [board]]
+put transposed: [transpose [board]]
+flat = flatten [board]
+add 99 to [flat] at 1
+put flat with 99 at front: [flat]`,
+
+  primesAndSets: `<-- Primes and Sets -->
+allNums = numbers from 1 to 20
+primeSet = set of [each n in [allNums] where n is prime]
+evenSet = set of [each n in [allNums] where n is even]
+put primes: [sorted [primeSet]]
+put prime and even: [primeSet n evenSet]
+put primes without 2: [primeSet - {2}]
+put union size: [length of [primeSet u evenSet]]`,
+
+  interactiveAgeLoop: `<-- Interactive Age Loop: get, until, goto retry -->
+jump retry
+get enter your age (1-120): [age] as integer until age >= 1 and age <= 120
+if age < 1 then goto retry
+unless age >= 18 then put minor: [age] else put adult: [age]`,
+
+  shuffleAndChoose: `<-- Shuffle and Choose Game -->
+cards = ["Ace", "King", "Queen", "Jack"]
+shuffle [cards]
+picked = random item of [cards]
+put deck: [cards]
+put you drew: [picked]
+choose [picked] when "Ace" then put Jackpot! when "King", "Queen" then put Royal card! else put Good draw!`,
+
+  v12ListsGrids: `<-- New List & Grid Keywords -->
+nums = [4, 1, 3, 2, 5]
+put sorted desc: [sorted [nums] descending]
+put combined: [combine [nums] with [[6, 7]]]
+put chunks: [chunk [nums] by 2]
+put rotated left: [rotate [nums] by 2], right: [rotate [nums] by -1]
+put first > 3: [find first x in [nums] where x > 3]
+put product: [product of [nums]], median: [median of [nums]]
+put most common: [most common in [[2, 3, 2, 4]]]
+put running totals: [running total of [[1, 2, 3, 4]]]`,
+
+  v12Text: `<-- New Text Keywords -->
+msg = "  Arios Language  "
+put upper: [uppercase of [msg]]
+put lower: [lowercase of [msg]]
+put trimmed: [trimmed [msg]]
+put words: [words of [msg]]
+put chars: [characters of "Arios"]
+put starts/ends/contains: ["arios" starts with "ar"], ["arios" ends with "os"], ["arios" contains "io"]
+put palindrome: ["Racecar" is palindrome]`,
+
+  v12Numbers: `<-- New Number Keywords & Constants -->
+put floor/ceil/sign: [floor of 3.9], [ceiling of 3.1], [sign of -7]
+put logs: [round [log of 10] to 2 places], [log of 1000 base 10]
+put percent: [15 percent of 200]
+put checks: [12 is divisible by 4], [5 is positive], [-3 is negative], [4.0 is whole]
+put lcm/digits/bin: [lcm of 4 and 6], [sum of digits of 1234], [binary of 13], [from binary "1101"]
+put constants: [round [pi] to 4 places], [infinity > 999999]`,
+
+  v12FlowTypes: `<-- Decisions, Loops, Types, nothing & raise -->
+repeat 3 times do put clap!
+unless 5 < 2 then put math works!
+for each fruit at position p in [["apple", "mango"]] do put [p]: [fruit]
+put types: [type of 5], [type of 2.5], [type of "hi"], [type of nothing]
+try {
+    raise "demo error"
+} fail if error do {
+    put caught: [error]
+}`,
+
+  v12OutputTime: `<-- Output, Table, Inline put & Time -->
+put without newline: Hello 
+put from v12!
+show [[["Item", "Qty"], ["Apples", 4], ["Pears", 2]]] as table
+put today: [today]
+put time: [current time]
+wait 0.1 seconds
+put done waiting!`,
+
+  v12GotoJump: `<-- Jump & Goto Example -->
+stepNum = 1
+jump again
+put step [stepNum]
+stepNum++
+if stepNum <= 3 then goto again
+put finished!`,
+
+  importTemplateDemo: `<-- Loads template.ars from the libraries folder -->
 import <template>
 put Template library loaded!`,
 
@@ -373,8 +490,8 @@ nums = [10, 20, 30]
 bad = nums[0]`,
 
   errTransposeDiff: `<-- Fail: transpose rows must have equal length -->
-grid = [[1, 2], [3]]
-bad = transpose [grid]`,
+board = [[1, 2], [3]]
+bad = transpose [board]`,
 
   errRemovedFn: `<-- Fail: index() was removed — use find x in [list] -->
 nums = [10, 20, 30]
@@ -400,8 +517,8 @@ try {
 put [error]`,
 
   errEndless: `<-- Runs forever in a Web Worker — click Stop to halt it! -->
-count = 0
-while True do count++`,
+ticks = 0
+while True do ticks++`,
 
   errStrAssign: `<-- Fail: strings cannot be changed by index -->
 word = "hello"
@@ -456,8 +573,58 @@ if a == 6 a = 7`,
 a = 6
 if a = 6 then a = 7`,
 
+  errKeywordName: `<-- Fail: reserved keywords cannot be used as names -->
+count = 5`,
+
+  errNumStartName: `<-- Fail: names cannot start with a number -->
+1score = 10`,
+
+  errOldSkipFirst: `<-- Fail: 'skip first' was renamed to 'drop first' -->
+x = skip first 2 of [[1, 2, 3]]`,
+
+  errOldValueOf: `<-- Fail: 'value of' was renamed to 'look up' -->
+ages = {"sam": 15}
+x = value of "sam" in [ages] otherwise 0`,
+
+  errAllAmbiguous: `<-- Fail: specify which form of 'all' you mean -->
+x = all [1, 2, 3]`,
+
+  errMixedSort: `<-- Fail: cannot sort mixed numbers and text -->
+mixed = [1, "a", 2]
+sort [mixed]`,
+
+  errRandomItemEmpty: `<-- Fail: cannot pick random item from empty list -->
+x = random item of [[]]`,
+
+  errWaitTooLong: `<-- Fail: wait limit is 60 seconds -->
+wait 61 seconds`,
+
+  errUnknownLabel: `<-- Fail: unknown label with did-you-mean hint -->
+jump retry
+goto retri`,
+
+  errDupLabel: `<-- Fail: duplicate label in the same program -->
+jump start
+jump start`,
+
+  errJumpIntoBlock: `<-- Fail: cannot jump into another block -->
+goto inside
+if True then {
+    jump inside
+}`,
+
+  errJumpCrossFn: `<-- Fail: cannot jump across function boundaries -->
+helper() = {
+    jump insideFn
+    return 1
+}
+goto insideFn`,
+
+  errRaiseError: `<-- Fail: uncaught raise stops with line number -->
+raise "something went wrong"`,
+
   errDivZero: `<-- Fail: divide by zero -->
-share(total, people) = total / people
+share(amt, people) = amt / people
 amount = share(100, 0)`,
 
   errRecursion: `<-- Fail: infinite recursion -->

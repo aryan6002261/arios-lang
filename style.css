@@ -289,6 +289,11 @@
   color: #9d174d;
 }
 
+.type-nothing {
+  background-color: #e2e8f0;
+  color: #334155;
+}
+
 .helper-match-card {
   border-color: #e2e8f0;
   transition: border-color 0.15s ease;
