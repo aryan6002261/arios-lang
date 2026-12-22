@@ -149,7 +149,7 @@ export function tokenize(sourceCode: string): Token[] {
         }
         if (mode === "get" && hasExpr && (ch === " " || ch === "\t")) {
           const rest = src.slice(i);
-          if (/^[ \t]+until(?=([ \t\n;{}]|<--|$))/.test(rest)) break;
+          if (/^[ \t]+(until|as)(?=([ \t\n;{}]|<--|$))/.test(rest)) break;
         }
         if (mode === "put" && (ch === " " || ch === "\t")) {
           const rest = src.slice(i);
@@ -449,5 +449,9 @@ export function tokenize(sourceCode: string): Token[] {
   }
 
   tokens.push({ type: "NEWLINE", value: "\n", line: lineNumber });
+  // Record spaceAfter on every token so `a u b` / `a n b` check spaces on both sides
+  for (let idx = 0; idx < tokens.length - 1; idx++) {
+    tokens[idx].spaceAfter = Boolean(tokens[idx + 1].spaceBefore);
+  }
   return tokens;
 }

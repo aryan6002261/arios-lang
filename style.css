@@ -272,6 +272,25 @@
   color: #6b21a8;
 }
 
+.type-set {
+  background-color: #cffafe;
+  color: #155e75;
+}
+
+.type-dict {
+  background-color: #fce7f3;
+  color: #9d174d;
+}
+
+.helper-match-card {
+  border-color: #e2e8f0;
+  transition: border-color 0.15s ease;
+}
+
+.helper-match-card:hover {
+  border-color: #93c5fd;
+}
+
 @media (max-width: 991.98px) {
   .editor-wrapper,
   .output-panel {

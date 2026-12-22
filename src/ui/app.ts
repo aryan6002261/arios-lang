@@ -1,5 +1,6 @@
 import "bootstrap/dist/css/bootstrap.min.css";
 import Modal from "bootstrap/js/dist/modal";
+import Offcanvas from "bootstrap/js/dist/offcanvas";
 import type { ErrorInfo, FunctionSnapshot, ImportRequest, InputRequest, RunResult, StepInfo, VariableSnapshot } from "../interpreter/index.js";
 import type { WorkerOutgoingMessage } from "../worker.js";
 import {
@@ -8,11 +9,12 @@ import {
   encodeCompressedForUrl,
 } from "./compression.js";
 import { EXAMPLES } from "./examples.js";
+import { findBestMatches, getErrorHint } from "./helperBot.js";
 import { renderHighlightedCode } from "./highlight.js";
 import { KEYWORD_DOCS, type KeywordDoc } from "./keywordDocs.js";
 
-const STORAGE_KEY = "arios-v9-code";
-const LEGACY_STORAGE_KEYS = ["arios-v8-code", "arios-v7-code"];
+const STORAGE_KEY = "arios-v11-code";
+const LEGACY_STORAGE_KEYS = ["arios-v10-code", "arios-v9-code", "arios-v8-code", "arios-v7-code"];
 const SHARE_WARN_LENGTH = 2000;
 const SHARE_MAX_LENGTH = 8000;
 
@@ -52,6 +54,7 @@ const varCount = byId<HTMLElement>("var-count");
 const functionsFooter = byId<HTMLElement>("functions-footer");
 const functionsList = byId<HTMLElement>("functions-list");
 const keywordsGrouped = byId<HTMLElement>("keywords-grouped");
+const keywordSearch = byId<HTMLInputElement>("keyword-search");
 const keywordModalEl = byId<HTMLElement>("keyword-modal");
 const keywordModalTitle = byId<HTMLElement>("keyword-modal-title");
 const keywordModalCategory = byId<HTMLElement>("keyword-modal-category");
@@ -60,6 +63,10 @@ const keywordModalSyntax = byId<HTMLElement>("keyword-modal-syntax");
 const keywordModalExample = byId<HTMLElement>("keyword-modal-example");
 const keywordModalResult = byId<HTMLElement>("keyword-modal-result");
 const keywordModalTryBtn = byId<HTMLButtonElement>("keyword-modal-try-btn");
+const helperOffcanvasEl = byId<HTMLElement>("helper-offcanvas");
+const helperInput = byId<HTMLInputElement>("helper-input");
+const helperAskBtn = byId<HTMLButtonElement>("helper-ask-btn");
+const helperResults = byId<HTMLElement>("helper-results");
 
 let currentErrorLine: number | null = null;
 let currentStepLine: number | null = null;
@@ -71,6 +78,7 @@ let hasUnsavedChanges = false;
 let lastDownloadedOrOpenedCode = "";
 let activeKeywordExample = "";
 let keywordModalInstance: Modal | null = null;
+let helperOffcanvasInstance: Offcanvas | null = null;
 
 function showFileNotice(text: string): void {
   fileNoticeText.textContent = text;
@@ -408,6 +416,16 @@ function renderError(error: ErrorInfo): void {
     snippet.textContent = `Line ${error.line}: ${error.sourceLine}`;
     alert.appendChild(snippet);
   }
+  const hint = getErrorHint(error.message, error.sourceLine, KEYWORD_DOCS);
+  if (hint) {
+    const hintEl = document.createElement("div");
+    hintEl.className = "mt-2 text-body-emphasis";
+    const strong = document.createElement("strong");
+    strong.textContent = "Tip: ";
+    hintEl.appendChild(strong);
+    hintEl.appendChild(document.createTextNode(hint));
+    alert.appendChild(hintEl);
+  }
   errorArea.replaceChildren(alert);
 }
 
@@ -653,9 +671,49 @@ function loadExample(key: string): void {
   renderFunctions([]);
 }
 
-function renderKeywordGroups(): void {
+function loadExampleCodeIntoEditor(code: string, notice: string, confirmMsg?: string): boolean {
+  if (confirmMsg && hasUnsavedChanges && editor.value.trim() !== "" && editor.value !== code) {
+    const ok = window.confirm(confirmMsg);
+    if (!ok) return false;
+  }
+  if (isRunning) stopExecution();
+  editor.value = code;
+  hasUnsavedChanges = false;
+  lastDownloadedOrOpenedCode = code;
+  currentErrorLine = null;
+  currentStepLine = null;
+  saveCode();
+  updateLineNumbers();
+  renderHighlightedCode(editor.value, highlightLayer);
+  renderStatusIdle();
+  clearOutput(notice);
+  renderVariables([]);
+  renderFunctions([]);
+  return true;
+}
+
+function renderKeywordGroups(filterText = ""): void {
+  const q = filterText.trim().toLowerCase();
+  const filtered = q
+    ? KEYWORD_DOCS.filter(
+        (entry) =>
+          entry.name.toLowerCase().includes(q) ||
+          entry.syntax.toLowerCase().includes(q) ||
+          entry.description.toLowerCase().includes(q) ||
+          entry.category.toLowerCase().includes(q),
+      )
+    : KEYWORD_DOCS;
+
+  if (filtered.length === 0) {
+    const emptyMsg = document.createElement("p");
+    emptyMsg.className = "text-body-secondary mb-0";
+    emptyMsg.textContent = `No keywords match "${filterText.trim()}". Try clearing the search box or asking the Help Bot.`;
+    keywordsGrouped.replaceChildren(emptyMsg);
+    return;
+  }
+
   const groups = new Map<string, KeywordDoc[]>();
-  for (const entry of KEYWORD_DOCS) {
+  for (const entry of filtered) {
     const existing = groups.get(entry.category);
     if (existing) existing.push(entry);
     else groups.set(entry.category, [entry]);
@@ -689,6 +747,109 @@ function renderKeywordGroups(): void {
   keywordsGrouped.replaceChildren(frag);
 }
 
+function getHelperOffcanvas(): Offcanvas {
+  if (!helperOffcanvasInstance) {
+    helperOffcanvasInstance = Offcanvas.getOrCreateInstance(helperOffcanvasEl);
+  }
+  return helperOffcanvasInstance;
+}
+
+function renderHelperMatches(query: string): void {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    const p = document.createElement("p");
+    p.className = "text-body-secondary small mb-0";
+    p.textContent = 'Type what you want to do — for example: "add something to the end of a list", "remove duplicates", or "make a dictionary".';
+    helperResults.replaceChildren(p);
+    return;
+  }
+
+  const matches = findBestMatches(trimmed, KEYWORD_DOCS, 3);
+  if (matches.length === 0) {
+    const wrap = document.createElement("div");
+    const alert = document.createElement("div");
+    alert.className = "alert alert-warning small mb-3";
+    alert.textContent = `No matching keyword found for "${trimmed}". Try different words, or browse the full keyword list below.`;
+    wrap.appendChild(alert);
+
+    const browseBtn = document.createElement("button");
+    browseBtn.type = "button";
+    browseBtn.className = "btn btn-outline-primary btn-sm";
+    browseBtn.textContent = "Show Keyword List";
+    browseBtn.addEventListener("click", () => {
+      getHelperOffcanvas().hide();
+      document.getElementById("sec-keywords")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    wrap.appendChild(browseBtn);
+    helperResults.replaceChildren(wrap);
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  const intro = document.createElement("div");
+  intro.className = "text-body-secondary small mb-2";
+  intro.textContent = `Top ${matches.length} match${matches.length === 1 ? "" : "es"}:`;
+  frag.appendChild(intro);
+
+  for (const { doc } of matches) {
+    const card = document.createElement("div");
+    card.className = "card helper-match-card mb-3 shadow-sm";
+
+    const body = document.createElement("div");
+    body.className = "card-body p-3 small";
+
+    const header = document.createElement("div");
+    header.className = "d-flex flex-wrap align-items-center justify-content-between gap-1 mb-1";
+    const title = document.createElement("span");
+    title.className = "fw-semibold font-monospace";
+    title.textContent = doc.name;
+    const cat = document.createElement("span");
+    cat.className = "badge text-bg-light border fw-normal";
+    cat.textContent = doc.category;
+    header.appendChild(title);
+    header.appendChild(cat);
+    body.appendChild(header);
+
+    const desc = document.createElement("p");
+    desc.className = "mb-2 text-body-secondary";
+    desc.textContent = doc.description;
+    body.appendChild(desc);
+
+    const syntax = document.createElement("code");
+    syntax.className = "d-block bg-body-tertiary border rounded px-2 py-1 mb-2";
+    syntax.textContent = doc.syntax;
+    body.appendChild(syntax);
+
+    const pre = document.createElement("pre");
+    pre.className = "lesson-code mb-2";
+    const codeEl = document.createElement("code");
+    codeEl.textContent = doc.example;
+    pre.appendChild(codeEl);
+    body.appendChild(pre);
+
+    const tryBtn = document.createElement("button");
+    tryBtn.type = "button";
+    tryBtn.className = "btn btn-success btn-sm";
+    tryBtn.textContent = "Try it";
+    tryBtn.addEventListener("click", () => {
+      const loaded = loadExampleCodeIntoEditor(
+        doc.example,
+        "Helper Bot example loaded. Click Run to try it!",
+        "You have unsaved code in the editor.\n\nReplace it with this example?",
+      );
+      if (!loaded) return;
+      getHelperOffcanvas().hide();
+      editor.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    body.appendChild(tryBtn);
+
+    card.appendChild(body);
+    frag.appendChild(card);
+  }
+
+  helperResults.replaceChildren(frag);
+}
+
 function openKeywordModal(entry: KeywordDoc): void {
   activeKeywordExample = entry.example;
   keywordModalTitle.textContent = entry.name;
@@ -703,23 +864,12 @@ function openKeywordModal(entry: KeywordDoc): void {
 }
 
 keywordModalTryBtn.addEventListener("click", () => {
-  if (hasUnsavedChanges && editor.value.trim() !== "" && editor.value !== activeKeywordExample) {
-    const ok = window.confirm("You have unsaved code in the editor.\n\nReplace it with this keyword example?");
-    if (!ok) return;
-  }
-  if (isRunning) stopExecution();
-  editor.value = activeKeywordExample;
-  hasUnsavedChanges = false;
-  lastDownloadedOrOpenedCode = activeKeywordExample;
-  currentErrorLine = null;
-  currentStepLine = null;
-  saveCode();
-  updateLineNumbers();
-  renderHighlightedCode(editor.value, highlightLayer);
-  renderStatusIdle();
-  clearOutput("Keyword example loaded. Click Run to try it!");
-  renderVariables([]);
-  renderFunctions([]);
+  const loaded = loadExampleCodeIntoEditor(
+    activeKeywordExample,
+    "Keyword example loaded. Click Run to try it!",
+    "You have unsaved code in the editor.\n\nReplace it with this keyword example?",
+  );
+  if (!loaded) return;
   keywordModalInstance?.hide();
   editor.scrollIntoView({ behavior: "smooth", block: "center" });
 });
@@ -758,6 +908,20 @@ editor.addEventListener("keydown", (event: KeyboardEvent) => {
 });
 
 exampleSelect.addEventListener("change", () => loadExample(exampleSelect.value));
+keywordSearch.addEventListener("input", () => renderKeywordGroups(keywordSearch.value));
+helperAskBtn.addEventListener("click", () => renderHelperMatches(helperInput.value));
+helperInput.addEventListener("input", () => renderHelperMatches(helperInput.value));
+helperInput.addEventListener("keydown", (event: KeyboardEvent) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    renderHelperMatches(helperInput.value);
+  }
+});
+document.querySelectorAll('[data-bs-toggle="offcanvas"][data-bs-target="#helper-offcanvas"]').forEach((btn) => {
+  btn.addEventListener("click", () => {
+    getHelperOffcanvas().toggle();
+  });
+});
 
 // Wire Bootstrap dismissible alerts
 document.querySelectorAll('[data-bs-dismiss="alert"]').forEach((btn) => {
@@ -768,6 +932,7 @@ document.querySelectorAll('[data-bs-dismiss="alert"]').forEach((btn) => {
 });
 
 renderKeywordGroups();
+renderHelperMatches("");
 
 // Startup
 function bootstrapApp(): void {
@@ -841,7 +1006,7 @@ function bootstrapApp(): void {
     renderHighlightedCode(editor.value, highlightLayer);
     renderStatusIdle();
   } else {
-    loadExample("englishListsDemo");
+    loadExample("v11Showcase");
     startExecution(false);
   }
 }

@@ -1,5 +1,5 @@
 import { LanguageError } from "./errors.js";
-import type { RuntimeValue } from "./types.js";
+import type { DictEntry, RuntimeValue } from "./types.js";
 
 // ---------------------------------------------------------------------------
 // CENTRALIZED BOOLEAN BEHAVIOUR (keep in one place!)
@@ -23,6 +23,8 @@ export const BOOL_MODE = {
     if (val.type === "int" || val.type === "float") return val.value !== 0;
     if (val.type === "str") return val.value.length > 0;
     if (val.type === "list") return val.value.length > 0;
+    if (val.type === "set") return val.value.length > 0;
+    if (val.type === "dict") return val.value.length > 0;
     if (val.type === "bool") return val.value;
     return false;
   },
@@ -36,19 +38,43 @@ export const BUILTIN_NAMES = new Set<string>([
 ]);
 
 export const REMOVED_BUILTINS: Record<string, string> = {
-  index: "find x in list (or find all x in list)",
-  remove: "remove x from list (or remove all x from list / remove at i from list)",
-  swap: "swap a and b (or swap i and j in list)",
+  index: "find [x] in [list] (or find all [x] in [list])",
+  remove: "remove [x] from [list] (or remove all [x] from [list] / remove at [i] from [list])",
+  swap: "swap [a] and [b] (or swap [i] and [j] in [list])",
 };
 
 export function isNumeric(val: RuntimeValue): val is { type: "int" | "float"; value: number; displayValue: string } {
   return val.type === "int" || val.type === "float";
 }
 
+// Canonical hash key for set items & dictionary keys:
+// 1, 1.0, and True ALL map to "n:1"; 0, 0.0, and False ALL map to "n:0".
+export function hashableKey(val: RuntimeValue, label: string, line: number): string {
+  if (val.type === "int" || val.type === "float") {
+    const num = val.value === 0 ? 0 : val.value;
+    return `n:${num}`;
+  }
+  if (val.type === "bool") {
+    return `n:${val.value ? 1 : 0}`;
+  }
+  if (val.type === "str") {
+    return `s:${val.value}`;
+  }
+  throw new LanguageError(
+    `${label} must be a number or text (cannot use '${val.type}').`,
+    line,
+    "Evaluator",
+  );
+}
+
 export function formatRuntimeValue(
-  val: { type: RuntimeValue["type"]; value: number | string | boolean | RuntimeValue[]; displayValue?: string },
+  val: {
+    type: RuntimeValue["type"];
+    value: number | string | boolean | RuntimeValue[] | DictEntry[];
+    displayValue?: string;
+  },
   inContainer = false,
-  seen: Set<RuntimeValue[]> = new Set(),
+  seen: Set<object> = new Set(),
 ): string {
   if (val.type === "bool") return val.value ? "True" : "False";
   if (val.type === "str") return inContainer ? `"${val.value}"` : String(val.value);
@@ -65,12 +91,28 @@ export function formatRuntimeValue(
     seen.delete(listArr);
     return rendered;
   }
+  if (val.type === "set") {
+    const items = val.value as RuntimeValue[];
+    if (items.length === 0) return "set()";
+    return `{${items.map((item) => formatRuntimeValue(item, true, seen)).join(", ")}}`;
+  }
+  if (val.type === "dict") {
+    const entries = val.value as DictEntry[];
+    if (entries.length === 0) return "{}";
+    if (seen.has(entries)) return "{...}";
+    seen.add(entries);
+    const rendered = `{${entries
+      .map((entry) => `${formatRuntimeValue(entry.key, true, seen)}: ${formatRuntimeValue(entry.value, true, seen)}`)
+      .join(", ")}}`;
+    seen.delete(entries);
+    return rendered;
+  }
   return String(val.value);
 }
 
 export function formatDisplayValue(
   dataType: RuntimeValue["type"],
-  value: number | string | boolean | RuntimeValue[],
+  value: number | string | boolean | RuntimeValue[] | DictEntry[],
   raw?: string,
 ): string {
   if (dataType === "bool") return value ? "True" : "False";
@@ -80,23 +122,50 @@ export function formatDisplayValue(
     const num = Number(value);
     return Number.isInteger(num) ? num.toFixed(1) : String(num);
   }
-  if (dataType === "list") {
-    return formatRuntimeValue({ type: "list", value });
-  }
+  if (dataType === "list") return formatRuntimeValue({ type: "list", value });
+  if (dataType === "set") return formatRuntimeValue({ type: "set", value });
+  if (dataType === "dict") return formatRuntimeValue({ type: "dict", value });
   return String(value);
 }
 
-export function cloneValue(val: RuntimeValue): RuntimeValue {
-  if (val.type === "list") {
-    return { type: "list", value: val.value, displayValue: formatRuntimeValue(val) };
+export function makeSet(items: RuntimeValue[], line: number): Extract<RuntimeValue, { type: "set" }> {
+  const ordered: RuntimeValue[] = [];
+  const keys = new Set<string>();
+  for (const item of items) {
+    const k = hashableKey(item, "Set items", line);
+    if (!keys.has(k)) {
+      keys.add(k);
+      ordered.push(cloneValue(item));
+    }
   }
+  return { type: "set", value: ordered, keys, displayValue: formatRuntimeValue({ type: "set", value: ordered }) };
+}
+
+export function makeDict(pairs: Array<{ key: RuntimeValue; value: RuntimeValue }>, line: number): Extract<RuntimeValue, { type: "dict" }> {
+  const entries: DictEntry[] = [];
+  for (const pair of pairs) {
+    const keyKey = hashableKey(pair.key, "Dictionary keys", line);
+    const existing = entries.find((e) => e.keyKey === keyKey);
+    if (existing) {
+      existing.value = cloneValue(pair.value);
+    } else {
+      entries.push({ keyKey, key: cloneValue(pair.key), value: cloneValue(pair.value) });
+    }
+  }
+  return { type: "dict", value: entries, displayValue: formatRuntimeValue({ type: "dict", value: entries }) };
+}
+
+export function cloneValue(val: RuntimeValue): RuntimeValue {
+  if (val.type === "list") return { type: "list", value: val.value, displayValue: formatRuntimeValue(val) };
+  if (val.type === "set") return { type: "set", value: val.value, keys: val.keys, displayValue: formatRuntimeValue(val) };
+  if (val.type === "dict") return { type: "dict", value: val.value, displayValue: formatRuntimeValue(val) };
   if (val.type === "int") return { type: "int", value: val.value, displayValue: val.displayValue };
   if (val.type === "float") return { type: "float", value: val.value, displayValue: val.displayValue };
   if (val.type === "str") return { type: "str", value: val.value, displayValue: val.displayValue };
   return { type: "bool", value: val.value, displayValue: val.displayValue };
 }
 
-export function valuesEqual(left: RuntimeValue, right: RuntimeValue, seen: Set<RuntimeValue[]> = new Set()): boolean {
+export function valuesEqual(left: RuntimeValue, right: RuntimeValue, seen: Set<object> = new Set()): boolean {
   if (left.type === "list" && right.type === "list") {
     if (left.value === right.value) return true;
     if (left.value.length !== right.value.length) return false;
@@ -106,6 +175,32 @@ export function valuesEqual(left: RuntimeValue, right: RuntimeValue, seen: Set<R
     let allMatch = true;
     for (let i = 0; i < left.value.length; i++) {
       if (!valuesEqual(left.value[i], right.value[i], seen)) {
+        allMatch = false;
+        break;
+      }
+    }
+    seen.delete(left.value);
+    seen.delete(right.value);
+    return allMatch;
+  }
+  if (left.type === "set" && right.type === "set") {
+    if (left.value === right.value) return true;
+    if (left.keys.size !== right.keys.size) return false;
+    for (const k of left.keys) {
+      if (!right.keys.has(k)) return false;
+    }
+    return true;
+  }
+  if (left.type === "dict" && right.type === "dict") {
+    if (left.value === right.value) return true;
+    if (left.value.length !== right.value.length) return false;
+    if (seen.has(left.value) && seen.has(right.value)) return true;
+    seen.add(left.value);
+    seen.add(right.value);
+    let allMatch = true;
+    for (const entry of left.value) {
+      const other = right.value.find((e) => e.keyKey === entry.keyKey);
+      if (!other || !valuesEqual(entry.value, other.value, seen)) {
         allMatch = false;
         break;
       }
@@ -127,13 +222,22 @@ export function comparePair(op: string, left: RuntimeValue, right: RuntimeValue,
     let found = false;
     if (right.type === "list") {
       found = right.value.some((item) => valuesEqual(left, item));
+    } else if (right.type === "set") {
+      if (left.type === "list" || left.type === "set" || left.type === "dict") found = false;
+      else found = right.keys.has(hashableKey(left, "Set lookup value", line));
+    } else if (right.type === "dict") {
+      if (left.type === "list" || left.type === "set" || left.type === "dict") found = false;
+      else {
+        const kk = hashableKey(left, "Dictionary key", line);
+        found = right.value.some((e) => e.keyKey === kk);
+      }
     } else if (right.type === "str") {
       if (left.type !== "str") {
         throw new LanguageError(`'${op}' on a string requires a string on the left (got '${left.type}').`, line, "Evaluator");
       }
       found = right.value.includes(left.value);
     } else {
-      throw new LanguageError(`'${op}' only works on lists and strings (got '${right.type}').`, line, "Evaluator");
+      throw new LanguageError(`'${op}' only works on lists, sets, dictionaries, and strings (got '${right.type}').`, line, "Evaluator");
     }
     return op === "in" ? found : !found;
   }
@@ -154,7 +258,59 @@ export function comparePair(op: string, left: RuntimeValue, right: RuntimeValue,
   throw new LanguageError(`Cannot compare '${left.type}' and '${right.type}' with '${op}'.`, line, "Evaluator");
 }
 
+export function applySetOp(
+  op: "union" | "intersection" | "difference" | "symdiff",
+  left: RuntimeValue,
+  right: RuntimeValue,
+  line: number,
+  label?: string,
+): Extract<RuntimeValue, { type: "set" }> {
+  const opName = label ?? op;
+  if (left.type !== "set" || right.type !== "set") {
+    throw new LanguageError(
+      `Set operator '${opName}' requires sets on both sides (got '${left.type}' and '${right.type}').`,
+      line,
+      "Evaluator",
+    );
+  }
+  const result: RuntimeValue[] = [];
+  const keys = new Set<string>();
+  const addItem = (item: RuntimeValue): void => {
+    const k = hashableKey(item, "Set items", line);
+    if (!keys.has(k)) {
+      keys.add(k);
+      result.push(cloneValue(item));
+    }
+  };
+
+  if (op === "union") {
+    for (const it of left.value) addItem(it);
+    for (const it of right.value) addItem(it);
+  } else if (op === "intersection") {
+    for (const it of left.value) {
+      if (right.keys.has(hashableKey(it, "Set items", line))) addItem(it);
+    }
+  } else if (op === "difference") {
+    for (const it of left.value) {
+      if (!right.keys.has(hashableKey(it, "Set items", line))) addItem(it);
+    }
+  } else {
+    for (const it of left.value) {
+      if (!right.keys.has(hashableKey(it, "Set items", line))) addItem(it);
+    }
+    for (const it of right.value) {
+      if (!left.keys.has(hashableKey(it, "Set items", line))) addItem(it);
+    }
+  }
+  return { type: "set", value: result, keys, displayValue: formatRuntimeValue({ type: "set", value: result }) };
+}
+
 export function applyBinaryOp(op: string, left: RuntimeValue, right: RuntimeValue, line: number): RuntimeValue {
+  // Set difference via '-'
+  if (op === "-" && (left.type === "set" || right.type === "set")) {
+    return applySetOp("difference", left, right, line, "-");
+  }
+
   if (op === "&&" || op === "||" || op === "^") {
     if (left.type !== "int" || right.type !== "int") {
       throw new LanguageError(`Bitwise operator '${op}' requires two integers (got '${left.type}' and '${right.type}').`, line, "Evaluator");
@@ -432,12 +588,21 @@ export function computeGcd(a: number, b: number): number {
   return x;
 }
 
+export function sortListInPlace(listVal: Extract<RuntimeValue, { type: "list" }>, line: number): void {
+  if (listVal.value.length > 1) {
+    const allNum = listVal.value.every(isNumeric);
+    const allStr = listVal.value.every((it) => it.type === "str");
+    if (!allNum && !allStr) throw new LanguageError("sort requires a list of all numbers or all strings.", line, "Evaluator");
+    listVal.value.sort((a, b) => (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));
+  }
+}
+
 export function callSimpleBuiltin(name: string, args: RuntimeValue[], line: number): RuntimeValue | null {
   if (name === "len") {
     if (args.length !== 1) throw new LanguageError(`len() expects 1 argument, but got ${args.length}.`, line, "Evaluator");
     const val = args[0];
-    if (val.type !== "list" && val.type !== "str") {
-      throw new LanguageError(`len() only works on lists and strings (got '${val.type}').`, line, "Evaluator");
+    if (val.type !== "list" && val.type !== "str" && val.type !== "set" && val.type !== "dict") {
+      throw new LanguageError(`len() only works on lists, strings, sets, and dictionaries (got '${val.type}').`, line, "Evaluator");
     }
     return { type: "int", value: val.value.length, displayValue: String(val.value.length) };
   }
@@ -456,12 +621,7 @@ export function callSimpleBuiltin(name: string, args: RuntimeValue[], line: numb
     if (args.length !== 1) throw new LanguageError(`sort() expects 1 argument, but got ${args.length}.`, line, "Evaluator");
     const listVal = args[0];
     if (listVal.type !== "list") throw new LanguageError(`sort() requires a list (got '${listVal.type}').`, line, "Evaluator");
-    if (listVal.value.length > 1) {
-      const allNum = listVal.value.every(isNumeric);
-      const allStr = listVal.value.every((it) => it.type === "str");
-      if (!allNum && !allStr) throw new LanguageError("sort() requires a list of all numbers or all strings.", line, "Evaluator");
-      listVal.value.sort((a, b) => (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));
-    }
+    sortListInPlace(listVal, line);
     return { type: "list", value: listVal.value, displayValue: formatRuntimeValue(listVal) };
   }
 
@@ -476,11 +636,13 @@ export function callSimpleBuiltin(name: string, args: RuntimeValue[], line: numb
   if (name === "sum") {
     if (args.length !== 1) throw new LanguageError(`sum() expects 1 argument, but got ${args.length}.`, line, "Evaluator");
     const listVal = args[0];
-    if (listVal.type !== "list") throw new LanguageError(`sum() requires a list (got '${listVal.type}').`, line, "Evaluator");
+    if (listVal.type !== "list" && listVal.type !== "set") {
+      throw new LanguageError(`sum() requires a list or set (got '${listVal.type}').`, line, "Evaluator");
+    }
     let total = 0;
     let hasFloat = false;
     for (const it of listVal.value) {
-      if (!isNumeric(it)) throw new LanguageError(`sum() requires a list of numbers (found '${it.type}').`, line, "Evaluator");
+      if (!isNumeric(it)) throw new LanguageError(`sum() requires numbers (found '${it.type}').`, line, "Evaluator");
       if (it.type === "float") hasFloat = true;
       total += it.value;
     }
@@ -491,11 +653,13 @@ export function callSimpleBuiltin(name: string, args: RuntimeValue[], line: numb
   if (name === "avg") {
     if (args.length !== 1) throw new LanguageError(`avg() expects 1 argument, but got ${args.length}.`, line, "Evaluator");
     const listVal = args[0];
-    if (listVal.type !== "list") throw new LanguageError(`avg() requires a list (got '${listVal.type}').`, line, "Evaluator");
-    if (listVal.value.length === 0) throw new LanguageError("avg() cannot be called on an empty list.", line, "Evaluator");
+    if (listVal.type !== "list" && listVal.type !== "set") {
+      throw new LanguageError(`avg() requires a list or set (got '${listVal.type}').`, line, "Evaluator");
+    }
+    if (listVal.value.length === 0) throw new LanguageError("avg() cannot be called on an empty collection.", line, "Evaluator");
     let total = 0;
     for (const it of listVal.value) {
-      if (!isNumeric(it)) throw new LanguageError(`avg() requires a list of numbers (found '${it.type}').`, line, "Evaluator");
+      if (!isNumeric(it)) throw new LanguageError(`avg() requires numbers (found '${it.type}').`, line, "Evaluator");
       total += it.value;
     }
     const mean = total / listVal.value.length;

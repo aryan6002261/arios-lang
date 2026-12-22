@@ -86,8 +86,15 @@ export interface Token {
   raw?: string;
   line: number;
   spaceBefore?: boolean;
+  spaceAfter?: boolean;
   target?: string;
   parts?: RawTemplatePart[];
+}
+
+export interface DictEntry {
+  keyKey: string;
+  key: RuntimeValue;
+  value: RuntimeValue;
 }
 
 export type RuntimeValue =
@@ -95,13 +102,16 @@ export type RuntimeValue =
   | { type: "float"; value: number; displayValue: string }
   | { type: "str"; value: string; displayValue: string }
   | { type: "bool"; value: boolean; displayValue: string }
-  | { type: "list"; value: RuntimeValue[]; displayValue: string };
+  | { type: "list"; value: RuntimeValue[]; displayValue: string }
+  | { type: "set"; value: RuntimeValue[]; keys: Set<string>; displayValue: string }
+  | { type: "dict"; value: DictEntry[]; displayValue: string };
 
 export interface VariableCell {
   name: string;
   address: number;
   type: RuntimeValue["type"];
-  value: number | string | boolean | RuntimeValue[];
+  value: number | string | boolean | RuntimeValue[] | DictEntry[];
+  keys?: Set<string>;
   displayValue: string;
 }
 
@@ -174,6 +184,7 @@ export type CompiledPutPart =
 
 export interface ComprehensionBinding {
   varName: string;
+  valueVarName?: string;
   iterNode: ExprNode;
 }
 
@@ -185,14 +196,28 @@ export type NumberPropOp =
   | "is prime"
   | "is not prime";
 
+export type SetCheckOp =
+  | "is subset of"
+  | "is not subset of"
+  | "is superset of"
+  | "is not superset of"
+  | "is disjoint from"
+  | "is not disjoint from";
+
+export type ConvertKind = "integer" | "decimal" | "text" | "truth";
+
 export type ExprNode =
   | { type: "LITERAL"; dataType: "int" | "float"; value: number; raw: string; line: number }
   | { type: "LITERAL"; dataType: "str"; value: string; raw: string; line: number }
   | { type: "LITERAL"; dataType: "bool"; value: boolean; raw: string; line: number }
   | { type: "LIST_LITERAL"; items: ExprNode[]; line: number }
+  | { type: "SET_LITERAL"; items: ExprNode[]; line: number }
+  | { type: "DICT_LITERAL"; entries: Array<{ key: ExprNode; value: ExprNode }>; line: number }
+  | { type: "NEW_SET"; line: number }
+  | { type: "NEW_DICT"; line: number }
   | { type: "INDEX"; target: ExprNode; index: ExprNode; line: number }
   | { type: "SLICE"; target: ExprNode; start: ExprNode | null; end: ExprNode | null; step: ExprNode | null; line: number }
-  | { type: "GET"; beforeText: string; afterText: string; varName: string; line: number }
+  | { type: "GET"; beforeText: string; afterText: string; varName: string; convertAs?: ConvertKind; line: number }
   | { type: "ADDR_OF"; name: string; line: number }
   | { type: "DEREF"; operand: ExprNode; line: number }
   | { type: "VAR_REF"; name: string; line: number }
@@ -200,8 +225,14 @@ export type ExprNode =
   | { type: "UNARY_NEG"; operand: ExprNode; line: number }
   | { type: "UNARY_POS"; operand: ExprNode; line: number }
   | { type: "UNARY_NOT"; operand: ExprNode; line: number }
+  | { type: "SQUARED"; operand: ExprNode; line: number }
+  | { type: "SQRT"; operand: ExprNode; line: number }
+  | { type: "ROUND_TO"; valueNode: ExprNode; placesNode: ExprNode; line: number }
+  | { type: "CONVERT_AS"; valueNode: ExprNode; kind: ConvertKind; line: number }
   | { type: "LOGIC_OP"; op: string; left: ExprNode; right: ExprNode; line: number }
   | { type: "BITWISE_OP"; op: string; left: ExprNode; right: ExprNode; line: number }
+  | { type: "SET_OP"; op: "union" | "intersection" | "difference" | "symdiff"; left: ExprNode; right: ExprNode; line: number }
+  | { type: "SET_CHECK"; op: SetCheckOp; left: ExprNode; right: ExprNode; line: number }
   | { type: "SHIFT_OP"; op: string; left: ExprNode; right: ExprNode; line: number }
   | { type: "BINARY_OP"; op: string; left: ExprNode; right: ExprNode; line: number }
   | { type: "COMPARE"; op: string; left: ExprNode; right: ExprNode; line: number }
@@ -211,6 +242,25 @@ export type ExprNode =
   | { type: "FIRST_OF"; target: ExprNode; line: number }
   | { type: "LAST_OF"; target: ExprNode; line: number }
   | { type: "EMPTY_CHECK"; target: ExprNode; line: number }
+  | { type: "LENGTH_OF"; target: ExprNode; line: number }
+  | { type: "SUM_OF"; target: ExprNode; line: number }
+  | { type: "AVG_OF"; target: ExprNode; line: number }
+  | { type: "MIN_OF"; target: ExprNode; line: number }
+  | { type: "MAX_OF"; target: ExprNode; line: number }
+  | { type: "ABS_OF"; target: ExprNode; line: number }
+  | { type: "SORTED_COPY"; target: ExprNode; line: number }
+  | { type: "REVERSED_COPY"; target: ExprNode; line: number }
+  | { type: "NUMBERS_FROM"; start: ExprNode; end: ExprNode; line: number }
+  | { type: "RAND_INT_FROM"; start: ExprNode; end: ExprNode; line: number }
+  | { type: "RAND_NUM_FROM"; start: ExprNode; end: ExprNode; line: number }
+  | { type: "SET_OF"; target: ExprNode; line: number }
+  | { type: "LIST_OF"; target: ExprNode; line: number }
+  | { type: "DICT_OF"; target: ExprNode; line: number }
+  | { type: "KEYS_OF"; target: ExprNode; line: number }
+  | { type: "VALUES_OF"; target: ExprNode; line: number }
+  | { type: "PAIRS_OF"; target: ExprNode; line: number }
+  | { type: "VALUE_OF_IN"; keyNode: ExprNode; target: ExprNode; fallbackNode: ExprNode; line: number }
+  | { type: "MERGE_WITH"; left: ExprNode; right: ExprNode; line: number }
   | { type: "FIND_IN"; needle: ExprNode; target: ExprNode; line: number }
   | { type: "FIND_ALL_IN"; needle: ExprNode; target: ExprNode; line: number }
   | { type: "COUNT_IN"; needle: ExprNode; target: ExprNode; line: number }
@@ -259,18 +309,20 @@ export type StmtNode =
   | { type: "DEREF_ASSIGN"; addrNode: ExprNode; valueNode: ExprNode; line: number }
   | { type: "DEREF_COMPOUND_ASSIGN"; addrNode: ExprNode; op: string; rawOp: string; valueNode: ExprNode; line: number }
   | { type: "PUT"; parts: CompiledPutPart[]; line: number }
-  | { type: "GET"; beforeText: string; afterText: string; varName: string; line: number }
+  | { type: "GET"; beforeText: string; afterText: string; varName: string; convertAs?: ConvertKind; line: number }
   | { type: "CALL_STMT"; call: Extract<ExprNode, { type: "CALL" }>; line: number }
   | { type: "INPUT_UNTIL"; stmt: StmtNode; condition: ExprNode; line: number }
   | { type: "TRY_FAIL"; tryBody: StmtNode[]; failBody: StmtNode[]; line: number }
   | { type: "DELETE_VARS"; names: string[]; line: number }
-  | { type: "ADD_TO"; valueNode: ExprNode; countNode: ExprNode | null; target: MutationTargetNode; indexNode: ExprNode | null; line: number }
+  | { type: "ADD_TO"; valueNode: ExprNode; countNode: ExprNode | null; target: MutationTargetNode; indexNode: ExprNode | null; asValueNode: ExprNode | null; line: number }
   | { type: "REMOVE_FROM"; mode: "first" | "all" | "at"; valueNode: ExprNode | null; indexNode: ExprNode | null; target: MutationTargetNode; line: number }
   | { type: "REPLACE_AT"; indexNode: ExprNode; target: MutationTargetNode; valueNode: ExprNode; line: number }
   | { type: "REPLACE_ALL_STMT"; oldNode: ExprNode; newNode: ExprNode; target: MutationTargetNode; line: number }
   | { type: "SWAP_IN_LIST"; iNode: ExprNode; jNode: ExprNode; target: MutationTargetNode; line: number }
   | { type: "SWAP_VARS"; aName: string; bName: string; line: number }
   | { type: "CLEAR_TARGET"; target: MutationTargetNode; line: number }
+  | { type: "SORT_IN_PLACE"; target: MutationTargetNode; line: number }
+  | { type: "REVERSE_IN_PLACE"; target: MutationTargetNode; line: number }
   | { type: "INC_DEC"; name: string; op: "++" | "--"; line: number }
   | FuncDefNode
   | { type: "RETURN"; valueNode: ExprNode; line: number }
@@ -278,7 +330,7 @@ export type StmtNode =
   | { type: "SKIP"; line: number }
   | { type: "IF"; branches: IfBranch[]; elseBody: StmtNode[] | null; line: number }
   | { type: "WHILE"; condition: ExprNode; body: StmtNode[]; line: number }
-  | { type: "FOR_EACH"; varName: string; iterExpr: ExprNode; body: StmtNode[]; line: number }
+  | { type: "FOR_EACH"; varName: string; valueVarName?: string; iterExpr: ExprNode; body: StmtNode[]; line: number }
   | { type: "FOR"; counters: string[]; startExpr: ExprNode; endExpr: ExprNode; body: StmtNode[]; line: number };
 
 export type FlowSignal =

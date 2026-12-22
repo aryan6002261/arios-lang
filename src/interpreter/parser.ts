@@ -4,13 +4,17 @@ import { COMPOUND_TO_OP, UNSUPPORTED_KEYWORDS, validateCamelCase } from "./keywo
 import { tokenize } from "./lexer.js";
 import type {
   ComprehensionBinding,
+  ConvertKind,
   ExprNode,
   IfBranch,
   MutationTargetNode,
   NumberPropOp,
+  SetCheckOp,
   StmtNode,
   Token,
 } from "./types.js";
+
+const CONVERT_KINDS = new Set<string>(["integer", "decimal", "text", "truth"]);
 
 function parseSubExpression(rawExpr: string, line: number, insideFail: boolean): ExprNode {
   if (!rawExpr) {
@@ -64,9 +68,13 @@ interface ExpressionParserApi {
   parseArguments: (funcName: string, openLine: number) => ExprNode[];
   parsePrimary: (lineNumber: number) => ExprNode;
   parsePostfix: (lineNumber: number) => ExprNode;
+  parsePhraseOperand: (lineNumber: number) => ExprNode;
+  parsePhraseTarget: (lineNumber: number) => MutationTargetNode;
+  parseSetOrDictLiteral: (openLine: number) => ExprNode;
   withStopWords: <T>(words: string[], fn: () => T) => T;
   isIdent: (tok: Token | null, word: string) => boolean;
   expectIdent: (word: string, errMsg: string, line: number) => Token;
+  tryReadConvertAs: () => ConvertKind | null;
 }
 
 function createExpressionParser(
@@ -107,106 +115,31 @@ function createExpressionParser(
     return advance();
   }
 
-  function looksLikeExprFollower(tok: Token | null): boolean {
-    if (!tok) return false;
-    if (
+  function isEndBoundary(tok: Token | null): boolean {
+    return (
+      !tok ||
       tok.type === "NEWLINE" ||
       tok.type === "SEMICOLON" ||
       tok.type === "RBRACE" ||
-      tok.type === "RPAREN" ||
-      tok.type === "RBRACKET" ||
-      tok.type === "COMMA" ||
-      tok.type === "COLON" ||
       tok.type === "THEN" ||
       tok.type === "DO" ||
-      tok.type === "ELSE" ||
       tok.type === "FAIL" ||
-      tok.type === "EQUALS" ||
-      tok.type === "COMPOUND_ASSIGN" ||
-      tok.type === "PLUS_PLUS" ||
-      tok.type === "MINUS_MINUS" ||
-      tok.type === "EQ" ||
-      tok.type === "NEQ" ||
-      tok.type === "LT" ||
-      tok.type === "LTE" ||
-      tok.type === "GT" ||
-      tok.type === "GTE" ||
-      tok.type === "IS" ||
-      tok.type === "IN" ||
-      tok.type === "AND" ||
-      tok.type === "OR" ||
-      tok.type === "NAND" ||
-      tok.type === "NOR" ||
-      tok.type === "XOR" ||
-      tok.type === "XNOR" ||
-      tok.type === "PLUS" ||
-      tok.type === "MINUS" ||
-      tok.type === "STAR" ||
-      tok.type === "SLASH" ||
-      tok.type === "SLASH_SLASH" ||
-      tok.type === "PERCENT" ||
-      tok.type === "STAR_STAR" ||
-      tok.type === "AMP_AMP" ||
-      tok.type === "PIPE_PIPE" ||
-      tok.type === "CARET" ||
-      tok.type === "LSHIFT" ||
-      tok.type === "RSHIFT" ||
-      tok.type === "LPAREN"
-    ) {
-      return false;
-    }
-    if (tok.type === "LBRACKET") return Boolean(tok.spaceBefore);
-    if (isStopWord(tok)) return false;
-    return true;
+      isStopWord(tok)
+    );
   }
 
-  function hasTokenBeforeBoundary(predicate: (t: Token) => boolean): boolean {
-    let depth = 0;
-    for (let off = 1; ; off++) {
-      const t = peek(off);
-      if (!t) return false;
-      if (t.type === "LPAREN" || t.type === "LBRACKET" || t.type === "LBRACE") {
-        depth++;
-        continue;
-      }
-      if (t.type === "RPAREN" || t.type === "RBRACKET" || t.type === "RBRACE") {
-        if (depth === 0) return false;
-        depth--;
-        continue;
-      }
-      if (depth === 0) {
-        if (
-          t.type === "NEWLINE" ||
-          t.type === "SEMICOLON" ||
-          t.type === "COMMA" ||
-          t.type === "COLON" ||
-          t.type === "THEN" ||
-          t.type === "DO" ||
-          t.type === "ELSE" ||
-          t.type === "FAIL" ||
-          isStopWord(t)
-        ) {
-          return false;
-        }
-        if (predicate(t)) return true;
-      }
+  function tryReadConvertAs(): ConvertKind | null {
+    if (isIdent(peek(), "as") && peek(1) && peek(1)!.type === "IDENTIFIER" && CONVERT_KINDS.has(String(peek(1)!.value))) {
+      advance();
+      return String(advance().value) as ConvertKind;
     }
+    return null;
   }
 
   function parseExpression(lineNumber: number): ExprNode {
-    const token = peek();
-    if (
-      !token ||
-      token.type === "NEWLINE" ||
-      token.type === "SEMICOLON" ||
-      token.type === "RBRACE" ||
-      token.type === "THEN" ||
-      token.type === "DO" ||
-      token.type === "FAIL" ||
-      isStopWord(token)
-    ) {
+    if (isEndBoundary(peek())) {
       throw new LanguageError(
-        "Expected a value or expression (number, string, list, True, False, variable, #var, @addr, or call).",
+        "Expected a value or expression (number, string, list, set, dict, True, False, variable, #var, @addr, or call).",
         lineNumber,
         "Parser",
       );
@@ -255,6 +188,7 @@ function createExpressionParser(
   interface ComparisonOpSpec {
     op: string;
     unaryProp?: boolean;
+    setCheck?: boolean;
     line: number;
   }
 
@@ -274,21 +208,30 @@ function createExpressionParser(
     }
     if (tok.type === "IS") {
       advance();
-      if (peek() && peek()!.type === "NOT") {
-        advance();
-        const p = peek();
-        if (isIdent(p, "even") || isIdent(p, "odd") || isIdent(p, "prime")) {
-          const prop = String(advance().value);
-          return { op: `is not ${prop}`, unaryProp: true, line: tok.line };
-        }
-        return { op: "is not", line: tok.line };
-      }
+      const isNeg = Boolean(peek() && peek()!.type === "NOT");
+      if (isNeg) advance();
       const p = peek();
+
       if (isIdent(p, "even") || isIdent(p, "odd") || isIdent(p, "prime")) {
         const prop = String(advance().value);
-        return { op: `is ${prop}`, unaryProp: true, line: tok.line };
+        return { op: isNeg ? `is not ${prop}` : `is ${prop}`, unaryProp: true, line: tok.line };
       }
-      return { op: "is", line: tok.line };
+      if (isIdent(p, "subset") && isIdent(peek(1), "of")) {
+        advance();
+        advance();
+        return { op: isNeg ? "is not subset of" : "is subset of", setCheck: true, line: tok.line };
+      }
+      if (isIdent(p, "superset") && isIdent(peek(1), "of")) {
+        advance();
+        advance();
+        return { op: isNeg ? "is not superset of" : "is superset of", setCheck: true, line: tok.line };
+      }
+      if (isIdent(p, "disjoint") && isIdent(peek(1), "from")) {
+        advance();
+        advance();
+        return { op: isNeg ? "is not disjoint from" : "is disjoint from", setCheck: true, line: tok.line };
+      }
+      return { op: isNeg ? "is not" : "is", line: tok.line };
     }
     if (tok.type === "IN") {
       advance();
@@ -321,14 +264,62 @@ function createExpressionParser(
     if (firstOp.unaryProp) {
       return { type: "NUMBER_PROP", op: firstOp.op as NumberPropOp, operand: first, line: firstOp.line };
     }
+    if (firstOp.setCheck) {
+      const right = parsePhraseOperand(lineNumber);
+      return { type: "SET_CHECK", op: firstOp.op as SetCheckOp, left: first, right, line: firstOp.line };
+    }
+
+    function parseComparisonRhs(op: string, ln: number): ExprNode {
+      // Support both `x in [s]` / `"bob" in [ages]` (single bracket evaluates)
+      // and `x in [1, 2, 3]` (comma-separated list literal) or `x in s`.
+      if ((op === "in" || op === "not in") && peek() && peek()!.type === "LBRACKET") {
+        const openTok = advance();
+        return withStopWords([], () => {
+          if (peek() && peek()!.type === "RBRACKET") {
+            advance();
+            return { type: "LIST_LITERAL", items: [], line: openTok.line };
+          }
+          const firstItem = parseExpression(peek()!.line);
+          while (peek() && peek()!.type === "NEWLINE") advance();
+          if (peek() && peek()!.type === "RBRACKET") {
+            advance();
+            return firstItem;
+          }
+          const items: ExprNode[] = [firstItem];
+          while (true) {
+            while (peek() && peek()!.type === "NEWLINE") advance();
+            if (peek() && peek()!.type === "COMMA") {
+              advance();
+              while (peek() && peek()!.type === "NEWLINE") advance();
+              if (peek() && peek()!.type === "RBRACKET") {
+                advance();
+                return { type: "LIST_LITERAL", items, line: openTok.line };
+              }
+              items.push(parseExpression(peek()!.line));
+              continue;
+            }
+            if (peek() && peek()!.type === "RBRACKET") {
+              advance();
+              return { type: "LIST_LITERAL", items, line: openTok.line };
+            }
+            throw new LanguageError(
+              `Expected ',' or ']' in list literal (started on line ${openTok.line}), but found ${tokenLabel(peek())}.`,
+              openTok.line,
+              "Parser",
+            );
+          }
+        });
+      }
+      return parseBitwiseOr(ln);
+    }
 
     const ops: ComparisonOpSpec[] = [firstOp];
-    const operands: ExprNode[] = [first, parseBitwiseOr(lineNumber)];
+    const operands: ExprNode[] = [first, parseComparisonRhs(firstOp.op, lineNumber)];
 
     let nextOp = readComparisonOp();
-    while (nextOp && !nextOp.unaryProp) {
+    while (nextOp && !nextOp.unaryProp && !nextOp.setCheck) {
       ops.push(nextOp);
-      operands.push(parseBitwiseOr(lineNumber));
+      operands.push(parseComparisonRhs(nextOp.op, lineNumber));
       nextOp = readComparisonOp();
     }
 
@@ -338,15 +329,27 @@ function createExpressionParser(
     return { type: "COMPARE_CHAIN", ops: ops.map((o) => o.op), operands, line: ops[0].line };
   }
 
+  // Level 6: bitwise OR (||) and set union (u with spaces on both sides)
   function parseBitwiseOr(lineNumber: number): ExprNode {
     let left = parseBitwiseXor(lineNumber);
-    while (peek() && peek()!.type === "PIPE_PIPE") {
-      const opToken = advance();
-      left = { type: "BITWISE_OP", op: "||", left, right: parseBitwiseXor(lineNumber), line: opToken.line };
+    while (peek() && !isStopWord(peek())) {
+      const tok = peek()!;
+      if (tok.type === "PIPE_PIPE") {
+        advance();
+        left = { type: "BITWISE_OP", op: "||", left, right: parseBitwiseXor(lineNumber), line: tok.line };
+        continue;
+      }
+      if (isIdent(tok, "u") && tok.spaceBefore && tok.spaceAfter) {
+        advance();
+        left = { type: "SET_OP", op: "union", left, right: parseBitwiseXor(lineNumber), line: tok.line };
+        continue;
+      }
+      break;
     }
     return left;
   }
 
+  // Level 7: bitwise XOR (^)
   function parseBitwiseXor(lineNumber: number): ExprNode {
     let left = parseBitwiseAnd(lineNumber);
     while (peek() && peek()!.type === "CARET") {
@@ -356,11 +359,22 @@ function createExpressionParser(
     return left;
   }
 
+  // Level 8: bitwise AND (&&) and set intersection (n with spaces on both sides)
   function parseBitwiseAnd(lineNumber: number): ExprNode {
     let left = parseShift(lineNumber);
-    while (peek() && peek()!.type === "AMP_AMP") {
-      const opToken = advance();
-      left = { type: "BITWISE_OP", op: "&&", left, right: parseShift(lineNumber), line: opToken.line };
+    while (peek() && !isStopWord(peek())) {
+      const tok = peek()!;
+      if (tok.type === "AMP_AMP") {
+        advance();
+        left = { type: "BITWISE_OP", op: "&&", left, right: parseShift(lineNumber), line: tok.line };
+        continue;
+      }
+      if (isIdent(tok, "n") && tok.spaceBefore && tok.spaceAfter) {
+        advance();
+        left = { type: "SET_OP", op: "intersection", left, right: parseShift(lineNumber), line: tok.line };
+        continue;
+      }
+      break;
     }
     return left;
   }
@@ -419,10 +433,24 @@ function createExpressionParser(
   }
 
   function parsePower(lineNumber: number): ExprNode {
-    const base = parsePostfix(lineNumber);
+    let base = parsePostfix(lineNumber);
     if (peek() && peek()!.type === "STAR_STAR") {
       const opToken = advance();
       return { type: "BINARY_OP", op: "**", left: base, right: parseUnary(lineNumber), line: opToken.line };
+    }
+    // Postfix English modifiers: squared, as integer/decimal/text/truth
+    while (peek() && !isStopWord(peek())) {
+      if (isIdent(peek(), "squared")) {
+        const sqTok = advance();
+        base = { type: "SQUARED", operand: base, line: sqTok.line };
+        continue;
+      }
+      const convertKind = tryReadConvertAs();
+      if (convertKind) {
+        base = { type: "CONVERT_AS", valueNode: base, kind: convertKind, line: base.line };
+        continue;
+      }
+      break;
     }
     return base;
   }
@@ -480,22 +508,123 @@ function createExpressionParser(
     return expr;
   }
 
-  function parseListLiteral(openLine: number): ExprNode {
+  function parseSetOrDictLiteral(openLine: number): ExprNode {
     return withStopWords([], () => {
-      const items: ExprNode[] = [];
-      if (peek() && peek()!.type === "RBRACKET") {
+      while (peek() && peek()!.type === "NEWLINE") advance();
+      // {} is an empty dictionary
+      if (peek() && peek()!.type === "RBRACE") {
         advance();
-        return { type: "LIST_LITERAL", items, line: openLine };
+        return { type: "DICT_LITERAL", entries: [], line: openLine };
+      }
+      if (!peek()) {
+        throw new LanguageError(`Missing closing '}' for set or dictionary started on line ${openLine}.`, openLine, "Parser");
       }
 
+      const firstExpr = parseExpression(peek()!.line);
+      while (peek() && peek()!.type === "NEWLINE") advance();
+
+      // Dictionary literal: { key: value, ... }
+      if (peek() && peek()!.type === "COLON") {
+        advance();
+        while (peek() && peek()!.type === "NEWLINE") advance();
+        const firstVal = parseExpression(peek() ? peek()!.line : openLine);
+        const entries: Array<{ key: ExprNode; value: ExprNode }> = [{ key: firstExpr, value: firstVal }];
+
+        while (true) {
+          while (peek() && peek()!.type === "NEWLINE") advance();
+          if (peek() && peek()!.type === "COMMA") {
+            advance();
+            while (peek() && peek()!.type === "NEWLINE") advance();
+            if (peek() && peek()!.type === "RBRACE") {
+              advance();
+              return { type: "DICT_LITERAL", entries, line: openLine };
+            }
+            const k = parseExpression(peek() ? peek()!.line : openLine);
+            if (!peek() || peek()!.type !== "COLON") {
+              throw new LanguageError("Expected ':' after dictionary key. Dictionaries use {\"key\": value}.", openLine, "Parser");
+            }
+            advance();
+            while (peek() && peek()!.type === "NEWLINE") advance();
+            const v = parseExpression(peek() ? peek()!.line : openLine);
+            entries.push({ key: k, value: v });
+            continue;
+          }
+          if (peek() && peek()!.type === "RBRACE") {
+            advance();
+            return { type: "DICT_LITERAL", entries, line: openLine };
+          }
+          throw new LanguageError(
+            `Expected ',' or '}' in dictionary literal (started on line ${openLine}), but found ${tokenLabel(peek())}.`,
+            openLine,
+            "Parser",
+          );
+        }
+      }
+
+      // Set literal: { item, item, ... }
+      const items: ExprNode[] = [firstExpr];
       while (true) {
         while (peek() && peek()!.type === "NEWLINE") advance();
-        if (!peek()) {
-          throw new LanguageError(`Missing closing ']' for list started on line ${openLine}.`, openLine, "Parser");
+        if (peek() && peek()!.type === "COMMA") {
+          advance();
+          while (peek() && peek()!.type === "NEWLINE") advance();
+          if (peek() && peek()!.type === "RBRACE") {
+            advance();
+            return { type: "SET_LITERAL", items, line: openLine };
+          }
+          const nextItem = parseExpression(peek() ? peek()!.line : openLine);
+          if (peek() && peek()!.type === "COLON") {
+            throw new LanguageError("Cannot mix set items and 'key: value' dictionary entries inside { }.", openLine, "Parser");
+          }
+          items.push(nextItem);
+          continue;
         }
-        items.push(parseExpression(peek()!.line));
-        while (peek() && peek()!.type === "NEWLINE") advance();
+        if (peek() && peek()!.type === "RBRACE") {
+          advance();
+          return { type: "SET_LITERAL", items, line: openLine };
+        }
+        throw new LanguageError(
+          `Expected ',' or '}' in set literal (started on line ${openLine}), but found ${tokenLabel(peek())}.`,
+          openLine,
+          "Parser",
+        );
+      }
+    });
+  }
 
+  function isEvalBracketFollower(tok: Token | null): boolean {
+    if (!tok) return false;
+    if (isIdent(tok, "squared")) return true;
+    if (isIdent(tok, "as") && peek(1) && CONVERT_KINDS.has(String(peek(1)!.value))) return true;
+    if (tok.type === "IS") {
+      const next = peek(1)?.type === "NOT" ? peek(2) : peek(1);
+      if (isIdent(next, "subset") || isIdent(next, "superset") || isIdent(next, "disjoint")) return true;
+    }
+    return false;
+  }
+
+  function parseListLiteralOrEvalBracket(openLine: number): ExprNode {
+    return withStopWords([], () => {
+      if (peek() && peek()!.type === "RBRACKET") {
+        advance();
+        return { type: "LIST_LITERAL", items: [], line: openLine };
+      }
+
+      const firstItem = parseExpression(peek()!.line);
+      while (peek() && peek()!.type === "NEWLINE") advance();
+
+      // Single item in [x]: check if followed by `as ...`, `squared`, or `is subset/superset/disjoint`
+      if (peek() && peek()!.type === "RBRACKET") {
+        advance();
+        if (isEvalBracketFollower(peek())) {
+          return firstItem;
+        }
+        return { type: "LIST_LITERAL", items: [firstItem], line: openLine };
+      }
+
+      const items: ExprNode[] = [firstItem];
+      while (true) {
+        while (peek() && peek()!.type === "NEWLINE") advance();
         if (peek() && peek()!.type === "COMMA") {
           advance();
           while (peek() && peek()!.type === "NEWLINE") advance();
@@ -503,6 +632,7 @@ function createExpressionParser(
             advance();
             return { type: "LIST_LITERAL", items, line: openLine };
           }
+          items.push(parseExpression(peek()!.line));
           continue;
         }
         if (peek() && peek()!.type === "RBRACKET") {
@@ -510,7 +640,7 @@ function createExpressionParser(
           return { type: "LIST_LITERAL", items, line: openLine };
         }
         throw new LanguageError(
-          `Expected ',' or ']' in list literal, but found ${tokenLabel(peek())}.`,
+          `Expected ',' or ']' in list literal (started on line ${openLine}), but found ${tokenLabel(peek())}.`,
           openLine,
           "Parser",
         );
@@ -534,7 +664,10 @@ function createExpressionParser(
         }
 
         if (peek()!.type === "GET_TEMPLATE") {
-          args.push(parseGetTemplate(advance()));
+          const getNode = parseGetTemplate(advance());
+          const conv = tryReadConvertAs();
+          if (conv) getNode.convertAs = conv;
+          args.push(getNode);
         } else {
           args.push(parseExpression(openLine));
         }
@@ -565,30 +698,577 @@ function createExpressionParser(
     });
   }
 
+  // Strict bracket-rule operand for keyword phrases:
+  //   - [expr] ALWAYS evaluates (top-level comma errors: "write [[1, 2, 3]] for a list")
+  //   - plain numbers (incl. -5), quoted strings, True/False, {set/dict} allowed
+  //   - nested keyword phrases allowed
+  //   - bare variable names give: "did you mean [name]?"
+  function parsePhraseOperand(line: number): ExprNode {
+    const tok = peek();
+    if (isEndBoundary(tok)) {
+      throw new LanguageError(
+        "Expected a value here (number, quoted text, {set/dict}, or [expression]).",
+        line,
+        "Parser",
+      );
+    }
+
+    if (tok!.type === "LBRACKET") {
+      const openTok = advance();
+      if (peek() && peek()!.type === "RBRACKET") {
+        throw new LanguageError(
+          "Empty brackets '[]'. Write [var] to evaluate a variable, or [[]] for an empty list.",
+          openTok.line,
+          "Parser",
+        );
+      }
+      return withStopWords([], () => {
+        const inner = parseExpression(openTok.line);
+        if (peek() && peek()!.type === "COMMA") {
+          throw new LanguageError(
+            "write [[1, 2, 3]] for a list",
+            openTok.line,
+            "Parser",
+          );
+        }
+        if (!peek() || peek()!.type !== "RBRACKET") {
+          throw new LanguageError(`Missing closing ']' started on line ${openTok.line}.`, openTok.line, "Parser");
+        }
+        advance();
+        return inner;
+      });
+    }
+
+    if (tok!.type === "INT" || tok!.type === "FLOAT") {
+      advance();
+      return {
+        type: "LITERAL",
+        dataType: tok!.type === "INT" ? "int" : "float",
+        value: Number(tok!.value),
+        raw: tok!.raw ?? String(tok!.value),
+        line: tok!.line,
+      };
+    }
+
+    if ((tok!.type === "MINUS" || tok!.type === "PLUS") && peek(1) && (peek(1)!.type === "INT" || peek(1)!.type === "FLOAT")) {
+      const sign = advance();
+      const num = advance();
+      const v = sign.type === "MINUS" ? -Number(num.value) : Number(num.value);
+      return {
+        type: "LITERAL",
+        dataType: num.type === "INT" ? "int" : "float",
+        value: v === 0 ? 0 : v,
+        raw: `${sign.type === "MINUS" ? "-" : ""}${num.raw ?? String(num.value)}`,
+        line: sign.line,
+      };
+    }
+
+    if (tok!.type === "STRING") {
+      advance();
+      return { type: "LITERAL", dataType: "str", value: String(tok!.value), raw: String(tok!.value), line: tok!.line };
+    }
+
+    if (tok!.type === "BOOL") {
+      advance();
+      return { type: "LITERAL", dataType: "bool", value: Boolean(tok!.value), raw: tok!.raw ?? String(tok!.value), line: tok!.line };
+    }
+
+    if (tok!.type === "LBRACE") {
+      return parseSetOrDictLiteral(advance().line);
+    }
+
+    if (tok!.type === "LPAREN") {
+      const openTok = advance();
+      const inner = withStopWords([], () => parseExpression(openTok.line));
+      if (!peek() || peek()!.type !== "RPAREN") {
+        throw new LanguageError(`Missing closing ')' started on line ${openTok.line}.`, openTok.line, "Parser");
+      }
+      advance();
+      return inner;
+    }
+
+    if (tok!.type === "ERROR_KW" && getInsideFail()) {
+      advance();
+      return { type: "ERROR_REF", line: tok!.line };
+    }
+
+    if (tok!.type === "SKIP" && isIdent(peek(1), "first")) {
+      const kwLine = advance().line;
+      advance();
+      const countNode = withStopWords(["of"], () => parsePhraseOperand(kwLine));
+      expectIdent("of", "Expected 'of' in 'skip first N of [list]'.", kwLine);
+      const target = parsePhraseOperand(kwLine);
+      return { type: "SKIP_FIRST_KW", countNode, target, line: kwLine };
+    }
+
+    if (tok!.type === "IDENTIFIER") {
+      const word = String(tok!.value);
+      const nested = tryParseKeywordExpression(word, tok!.line);
+      if (nested) return nested;
+      throw new LanguageError(
+        `Variables in keyword phrases must be in square brackets — did you mean [${word}]?`,
+        tok!.line,
+        "Parser",
+      );
+    }
+
+    throw new LanguageError(
+      `Expected a number, quoted text, {set/dict}, or [expression] in keyword phrase, but found ${tokenLabel(tok)}.`,
+      line,
+      "Parser",
+    );
+  }
+
+  function parsePhraseTarget(line: number): MutationTargetNode {
+    const tok = peek();
+    if (tok && tok.type === "IDENTIFIER") {
+      throw new LanguageError(
+        `Variables in keyword phrases must be in square brackets — did you mean [${String(tok.value)}]?`,
+        tok.line,
+        "Parser",
+      );
+    }
+    if (!tok || tok.type !== "LBRACKET") {
+      throw new LanguageError(
+        `Expected a bracketed target like [nums] or [grid[2]], but found ${tokenLabel(tok)}.`,
+        line,
+        "Parser",
+      );
+    }
+    const inner = parsePhraseOperand(line);
+    if (inner.type !== "VAR_REF" && inner.type !== "INDEX") {
+      throw new LanguageError(
+        "Target inside [ ] must be a variable or indexed item (like [nums], [grid[2]], or [ages[\"sam\"]]).",
+        line,
+        "Parser",
+      );
+    }
+    return inner;
+  }
+
+  // Parses all contextual keyword expressions (strictly applying the bracket rule!)
+  function tryParseKeywordExpression(word: string, line: number): ExprNode | null {
+    const next1 = peek(1);
+
+    // Creation / conversion keywords
+    if (word === "new" && isIdent(next1, "set")) {
+      advance();
+      advance();
+      return { type: "NEW_SET", line };
+    }
+    if (word === "new" && isIdent(next1, "dictionary")) {
+      advance();
+      advance();
+      return { type: "NEW_DICT", line };
+    }
+    if (word === "set" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      return { type: "SET_OF", target: parsePhraseOperand(line), line };
+    }
+    if (word === "list" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      return { type: "LIST_OF", target: parsePhraseOperand(line), line };
+    }
+    if (word === "dictionary" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      return { type: "DICT_OF", target: parsePhraseOperand(line), line };
+    }
+
+    // Dictionary helpers
+    if (word === "keys" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      return { type: "KEYS_OF", target: parsePhraseOperand(line), line };
+    }
+    if (word === "values" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      return { type: "VALUES_OF", target: parsePhraseOperand(line), line };
+    }
+    if (word === "pairs" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      return { type: "PAIRS_OF", target: parsePhraseOperand(line), line };
+    }
+    if (word === "value" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      const keyNode = withStopWords(["in"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "IN") {
+        throw new LanguageError("Expected 'in' in 'value of [key] in [dict] otherwise [default]'.", line, "Parser");
+      }
+      advance();
+      const target = withStopWords(["otherwise"], () => parsePhraseOperand(line));
+      expectIdent("otherwise", "Expected 'otherwise' in 'value of [key] in [dict] otherwise [default]'.", line);
+      const fallbackNode = parsePhraseOperand(line);
+      return { type: "VALUE_OF_IN", keyNode, target, fallbackNode, line };
+    }
+    if (word === "merge" && next1 && next1.type !== "EQUALS" && next1.type !== "COMPOUND_ASSIGN" && next1.type !== "LPAREN") {
+      if (isPhraseStartToken(next1)) {
+        advance();
+        const left = withStopWords(["with"], () => parsePhraseOperand(line));
+        expectIdent("with", "Expected 'with' in 'merge [a] with [b]'.", line);
+        const right = parsePhraseOperand(line);
+        return { type: "MERGE_WITH", left, right, line };
+      }
+    }
+
+    // English built-in forms
+    if (word === "length" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      return { type: "LENGTH_OF", target: parsePhraseOperand(line), line };
+    }
+    if (word === "sum" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      return { type: "SUM_OF", target: parsePhraseOperand(line), line };
+    }
+    if (word === "average" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      return { type: "AVG_OF", target: parsePhraseOperand(line), line };
+    }
+    if (word === "smallest" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      return { type: "MIN_OF", target: parsePhraseOperand(line), line };
+    }
+    if (word === "largest" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      return { type: "MAX_OF", target: parsePhraseOperand(line), line };
+    }
+    if (word === "absolute" && isIdent(next1, "value") && isIdent(peek(2), "of")) {
+      advance();
+      advance();
+      advance();
+      return { type: "ABS_OF", target: parsePhraseOperand(line), line };
+    }
+    if (word === "square" && isIdent(next1, "root") && isIdent(peek(2), "of")) {
+      advance();
+      advance();
+      advance();
+      return { type: "SQRT", operand: parsePhraseOperand(line), line };
+    }
+    if (word === "round" && isPhraseStartToken(next1)) {
+      advance();
+      const valueNode = withStopWords(["to"], () => parsePhraseOperand(line));
+      expectIdent("to", "Expected 'to' in 'round [x] to 2 places'.", line);
+      const placesNode = withStopWords(["places", "place"], () => parsePhraseOperand(line));
+      if (isIdent(peek(), "places") || isIdent(peek(), "place")) advance();
+      return { type: "ROUND_TO", valueNode, placesNode, line };
+    }
+    if (word === "sorted" && isPhraseStartToken(next1)) {
+      advance();
+      return { type: "SORTED_COPY", target: parsePhraseOperand(line), line };
+    }
+    if (word === "reversed" && isPhraseStartToken(next1)) {
+      advance();
+      return { type: "REVERSED_COPY", target: parsePhraseOperand(line), line };
+    }
+    if (word === "numbers" && isIdent(next1, "from")) {
+      advance();
+      advance();
+      const start = withStopWords(["to"], () => parsePhraseOperand(line));
+      expectIdent("to", "Expected 'to' in 'numbers from 1 to 5'.", line);
+      const end = parsePhraseOperand(line);
+      return { type: "NUMBERS_FROM", start, end, line };
+    }
+    if (word === "random" && isIdent(next1, "integer") && isIdent(peek(2), "from")) {
+      advance();
+      advance();
+      advance();
+      const start = withStopWords(["to"], () => parsePhraseOperand(line));
+      expectIdent("to", "Expected 'to' in 'random integer from 1 to 6'.", line);
+      const end = parsePhraseOperand(line);
+      return { type: "RAND_INT_FROM", start, end, line };
+    }
+    if (word === "random" && isIdent(next1, "number") && isIdent(peek(2), "from")) {
+      advance();
+      advance();
+      advance();
+      const start = withStopWords(["to"], () => parsePhraseOperand(line));
+      expectIdent("to", "Expected 'to' in 'random number from 0 to 1'.", line);
+      const end = parsePhraseOperand(line);
+      return { type: "RAND_NUM_FROM", start, end, line };
+    }
+
+    // Set word forms
+    if (word === "union" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      const left = withStopWords(["and"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "AND") throw new LanguageError("Expected 'and' in 'union of [a] and [b]'.", line, "Parser");
+      advance();
+      return { type: "SET_OP", op: "union", left, right: parsePhraseOperand(line), line };
+    }
+    if (word === "intersection" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      const left = withStopWords(["and"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "AND") throw new LanguageError("Expected 'and' in 'intersection of [a] and [b]'.", line, "Parser");
+      advance();
+      return { type: "SET_OP", op: "intersection", left, right: parsePhraseOperand(line), line };
+    }
+    if (word === "difference" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      const left = withStopWords(["and"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "AND") throw new LanguageError("Expected 'and' in 'difference of [a] and [b]'.", line, "Parser");
+      advance();
+      return { type: "SET_OP", op: "difference", left, right: parsePhraseOperand(line), line };
+    }
+    if (word === "symmetric" && isIdent(next1, "difference") && isIdent(peek(2), "of")) {
+      advance();
+      advance();
+      advance();
+      const left = withStopWords(["and"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "AND") {
+        throw new LanguageError("Expected 'and' in 'symmetric difference of [a] and [b]'.", line, "Parser");
+      }
+      advance();
+      return { type: "SET_OP", op: "symdiff", left, right: parsePhraseOperand(line), line };
+    }
+
+    // List / string / problem-solving keywords
+    if (word === "first" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      return { type: "FIRST_OF", target: parsePhraseOperand(line), line };
+    }
+    if (word === "last" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      return { type: "LAST_OF", target: parsePhraseOperand(line), line };
+    }
+    if (word === "empty" && isPhraseStartToken(next1)) {
+      advance();
+      return { type: "EMPTY_CHECK", target: parsePhraseOperand(line), line };
+    }
+    if (word === "find" && isIdent(next1, "all")) {
+      advance();
+      advance();
+      const needle = withStopWords(["in"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'find all x in [list]'.", line, "Parser");
+      advance();
+      return { type: "FIND_ALL_IN", needle, target: parsePhraseOperand(line), line };
+    }
+    if (word === "find" && isPhraseStartToken(next1)) {
+      advance();
+      const needle = withStopWords(["in"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'find x in [list]'.", line, "Parser");
+      advance();
+      return { type: "FIND_IN", needle, target: parsePhraseOperand(line), line };
+    }
+    if (word === "count" && isPhraseStartToken(next1)) {
+      advance();
+      const needle = withStopWords(["in"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'count x in [list]'.", line, "Parser");
+      advance();
+      return { type: "COUNT_IN", needle, target: parsePhraseOperand(line), line };
+    }
+    if (word === "replace" && isIdent(next1, "all")) {
+      advance();
+      advance();
+      const oldNode = withStopWords(["with"], () => parsePhraseOperand(line));
+      expectIdent("with", "Expected 'with' in 'replace all \"a\" with \"b\" in [text]'.", line);
+      const newNode = withStopWords(["in"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "IN") {
+        throw new LanguageError("Expected 'in' in 'replace all \"a\" with \"b\" in [text]'.", line, "Parser");
+      }
+      advance();
+      const target = parsePhraseOperand(line);
+      return { type: "REPLACE_ALL_STR", oldNode, newNode, target, line };
+    }
+    if (word === "slice" && isPhraseStartToken(next1)) {
+      advance();
+      const target = withStopWords(["from", "to"], () => parsePhraseOperand(line));
+      let start: ExprNode | null = null;
+      let end: ExprNode | null = null;
+      let step: ExprNode | null = null;
+      if (isIdent(peek(), "from")) {
+        advance();
+        start = withStopWords(["to", "step"], () => parsePhraseOperand(line));
+      }
+      if (isIdent(peek(), "to")) {
+        advance();
+        end = withStopWords(["step"], () => parsePhraseOperand(line));
+      }
+      if (isIdent(peek(), "step")) {
+        advance();
+        step = parsePhraseOperand(line);
+      }
+      if (!start && !end && !step) {
+        throw new LanguageError("Use 'slice [list] from 2 to 4', 'from 2', 'to 4', or 'step 2'.", line, "Parser");
+      }
+      return { type: "SLICE_KW", target, start, end, step, line };
+    }
+    if (word === "take" && (isIdent(next1, "first") || isIdent(next1, "last"))) {
+      advance();
+      const side = String(advance().value) as "first" | "last";
+      const countNode = withStopWords(["of"], () => parsePhraseOperand(line));
+      expectIdent("of", `Expected 'of' in 'take ${side} N of [list]'.`, line);
+      return { type: "TAKE_KW", side, countNode, target: parsePhraseOperand(line), line };
+    }
+    // Comprehensions: each x in [nums] ..., each k, v in [ages] ..., each a in [listA], b in [listB] ...
+    if (
+      word === "each" &&
+      next1 &&
+      next1.type === "IDENTIFIER" &&
+      ((peek(2) && peek(2)!.type === "IN") || (peek(2) && peek(2)!.type === "COMMA" && peek(3)?.type === "IDENTIFIER" && peek(4)?.type === "IN"))
+    ) {
+      advance();
+      const bindings: ComprehensionBinding[] = [];
+      while (true) {
+        const vTok = peek();
+        if (!vTok || vTok.type !== "IDENTIFIER") {
+          throw new LanguageError("Expected a variable name in 'each' comprehension.", line, "Parser");
+        }
+        advance();
+        let valueVarName: string | undefined;
+        if (peek() && peek()!.type === "COMMA" && peek(1)?.type === "IDENTIFIER" && peek(2)?.type === "IN") {
+          advance();
+          valueVarName = String(advance().value);
+        }
+        if (!peek() || peek()!.type !== "IN") {
+          throw new LanguageError("Expected 'in' in 'each' comprehension.", line, "Parser");
+        }
+        advance();
+        const iterNode = withStopWords(["where", "give"], () => parsePhraseOperand(line));
+        bindings.push({ varName: String(vTok.value), valueVarName, iterNode });
+        if (
+          peek() &&
+          peek()!.type === "COMMA" &&
+          peek(1)?.type === "IDENTIFIER" &&
+          (peek(2)?.type === "IN" || (peek(2)?.type === "COMMA" && peek(3)?.type === "IDENTIFIER" && peek(4)?.type === "IN"))
+        ) {
+          advance();
+          continue;
+        }
+        break;
+      }
+      let whereNode: ExprNode | null = null;
+      let giveNode: ExprNode | null = null;
+      if (isIdent(peek(), "where")) {
+        advance();
+        whereNode = withStopWords(["give"], () => parseExpression(line));
+      }
+      if (isIdent(peek(), "give")) {
+        advance();
+        giveNode = parseExpression(line);
+      }
+      if (!whereNode && !giveNode && !bindings[0].valueVarName) {
+        throw new LanguageError("Expected 'where' or 'give' in 'each' comprehension.", line, "Parser");
+      }
+      return { type: "COMPREHENSION", bindings, whereNode, giveNode, line };
+    }
+    if ((word === "any" || word === "all") && next1 && next1.type === "IDENTIFIER" && peek(2) && peek(2)!.type === "IN") {
+      advance();
+      const varName = String(advance().value);
+      advance();
+      const iterNode = withStopWords(["where"], () => parsePhraseOperand(line));
+      expectIdent("where", `Expected 'where' in '${word} ${varName} in [list] where ...'.`, line);
+      const condNode = parseExpression(line);
+      return { type: word === "any" ? "ANY_WHERE" : "ALL_WHERE", varName, iterNode, condNode, line };
+    }
+    if (word === "flatten" && isPhraseStartToken(next1)) {
+      advance();
+      return { type: "FLATTEN", target: parsePhraseOperand(line), line };
+    }
+    if (word === "transpose" && isPhraseStartToken(next1)) {
+      advance();
+      return { type: "TRANSPOSE", target: parsePhraseOperand(line), line };
+    }
+    if (word === "column" && isPhraseStartToken(next1)) {
+      advance();
+      const colNode = withStopWords(["of"], () => parsePhraseOperand(line));
+      expectIdent("of", "Expected 'of' in 'column N of [grid]'.", line);
+      return { type: "COLUMN_OF", colNode, target: parsePhraseOperand(line), line };
+    }
+    if (word === "unique" && isPhraseStartToken(next1)) {
+      advance();
+      return { type: "UNIQUE", target: parsePhraseOperand(line), line };
+    }
+    if (word === "join" && isPhraseStartToken(next1)) {
+      advance();
+      const target = withStopWords(["with"], () => parsePhraseOperand(line));
+      expectIdent("with", "Expected 'with' in 'join [list] with \", \"'.", line);
+      return { type: "JOIN_WITH", target, sepNode: parsePhraseOperand(line), line };
+    }
+    if (word === "split" && isPhraseStartToken(next1)) {
+      advance();
+      const target = withStopWords(["by"], () => parsePhraseOperand(line));
+      expectIdent("by", "Expected 'by' in 'split [text] by \" \"'.", line);
+      return { type: "SPLIT_BY", target, sepNode: parsePhraseOperand(line), line };
+    }
+    if (word === "zip" && isPhraseStartToken(next1)) {
+      advance();
+      const left = withStopWords(["and"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "AND") throw new LanguageError("Expected 'and' in 'zip [a] and [b]'.", line, "Parser");
+      advance();
+      return { type: "ZIP_AND", left, right: parsePhraseOperand(line), line };
+    }
+    if (word === "gcd" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      const a = withStopWords(["and"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "AND") throw new LanguageError("Expected 'and' in 'gcd of [a] and [b]'.", line, "Parser");
+      advance();
+      return { type: "GCD_OF", a, b: parsePhraseOperand(line), line };
+    }
+    if (word === "factorial" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      return { type: "FACTORIAL_OF", n: parsePhraseOperand(line), line };
+    }
+    if (word === "digits" && isIdent(next1, "of")) {
+      advance();
+      advance();
+      return { type: "DIGITS_OF", n: parsePhraseOperand(line), line };
+    }
+
+    return null;
+  }
+
+  function isPhraseStartToken(tok: Token | null): boolean {
+    if (!tok) return false;
+    if (tok.type === "LBRACKET") return Boolean(tok.spaceBefore);
+    if (tok.type === "LBRACE" || tok.type === "STRING" || tok.type === "INT" || tok.type === "FLOAT" || tok.type === "BOOL") {
+      return true;
+    }
+    if (tok.type === "MINUS" || tok.type === "PLUS") return Boolean(tok.spaceBefore);
+    if (tok.type === "IDENTIFIER" && !isStopWord(tok)) {
+      // Allow bare identifier so parsePhraseOperand emits helpful "did you mean [x]?"!
+      return true;
+    }
+    return false;
+  }
+
   function parsePrimary(lineNumber: number): ExprNode {
     const token = peek();
 
-    if (
-      !token ||
-      token.type === "NEWLINE" ||
-      token.type === "SEMICOLON" ||
-      token.type === "RBRACE" ||
-      token.type === "THEN" ||
-      token.type === "DO" ||
-      isStopWord(token)
-    ) {
+    if (isEndBoundary(token)) {
       throw new LanguageError(
-        "Expected a value here (number, string, list, True, False, variable, #var, @addr, or call).",
+        "Expected a value here (number, string, list, set, dict, True, False, variable, #var, @addr, or call).",
         lineNumber,
         "Parser",
       );
     }
 
-    if (token.type === "LBRACKET") {
-      return parseListLiteral(advance().line);
+    if (token!.type === "LBRACKET") {
+      return parseListLiteralOrEvalBracket(advance().line);
     }
 
-    if (token.type === "HASH") {
+    // Outside block positions (do, then, else, try, fail ... do, name() =), '{' starts a set or dict literal!
+    if (token!.type === "LBRACE") {
+      return parseSetOrDictLiteral(advance().line);
+    }
+
+    if (token!.type === "HASH") {
       const hashTok = advance();
       const target = peek();
       if (!target || target.type !== "IDENTIFIER") {
@@ -602,56 +1282,57 @@ function createExpressionParser(
       return { type: "ADDR_OF", name: String(target.value), line: hashTok.line };
     }
 
-    if (token.type === "AT") {
+    if (token!.type === "AT") {
       const atTok = advance();
       return { type: "DEREF", operand: parsePostfix(atTok.line), line: atTok.line };
     }
 
-    if (token.type === "GET_TEMPLATE") {
-      return parseGetTemplate(advance());
+    if (token!.type === "GET_TEMPLATE") {
+      const getNode = parseGetTemplate(advance());
+      const conv = tryReadConvertAs();
+      if (conv) getNode.convertAs = conv;
+      return getNode;
     }
 
-    if (token.type === "INT") {
+    if (token!.type === "INT") {
       advance();
-      return { type: "LITERAL", dataType: "int", value: Number(token.value), raw: token.raw ?? String(token.value), line: token.line };
+      return { type: "LITERAL", dataType: "int", value: Number(token!.value), raw: token!.raw ?? String(token!.value), line: token!.line };
     }
-    if (token.type === "FLOAT") {
+    if (token!.type === "FLOAT") {
       advance();
-      return { type: "LITERAL", dataType: "float", value: Number(token.value), raw: token.raw ?? String(token.value), line: token.line };
+      return { type: "LITERAL", dataType: "float", value: Number(token!.value), raw: token!.raw ?? String(token!.value), line: token!.line };
     }
-    if (token.type === "STRING") {
+    if (token!.type === "STRING") {
       advance();
-      return { type: "LITERAL", dataType: "str", value: String(token.value), raw: String(token.value), line: token.line };
+      return { type: "LITERAL", dataType: "str", value: String(token!.value), raw: String(token!.value), line: token!.line };
     }
-    if (token.type === "ERROR_KW") {
+    if (token!.type === "ERROR_KW") {
       if (!getInsideFail()) {
         throw new LanguageError(
           "'error' is a reserved word and can only be used inside a 'fail if error do' block.",
-          token.line,
+          token!.line,
           "Parser",
         );
       }
       advance();
-      return { type: "ERROR_REF", line: token.line };
+      return { type: "ERROR_REF", line: token!.line };
     }
-
-    if (token.type === "BOOL") {
+    if (token!.type === "BOOL") {
       advance();
-      return { type: "LITERAL", dataType: "bool", value: Boolean(token.value), raw: token.raw ?? String(token.value), line: token.line };
+      return { type: "LITERAL", dataType: "bool", value: Boolean(token!.value), raw: token!.raw ?? String(token!.value), line: token!.line };
     }
 
-    if (token.type === "SKIP" && isIdent(peek(1), "first")) {
+    if (token!.type === "SKIP" && isIdent(peek(1), "first")) {
       const line = advance().line;
       advance();
-      const countNode = withStopWords(["of"], () => parseExpression(line));
-      expectIdent("of", "Expected 'of' in 'skip first N of list'.", line);
-      const target = parseBitwiseOr(line);
-      return { type: "SKIP_FIRST_KW", countNode, target, line };
+      const countNode = withStopWords(["of"], () => parsePhraseOperand(line));
+      expectIdent("of", "Expected 'of' in 'skip first N of [list]'.", line);
+      return { type: "SKIP_FIRST_KW", countNode, target: parsePhraseOperand(line), line };
     }
 
-    if (token.type === "IDENTIFIER") {
-      const word = String(token.value);
-      const line = token.line;
+    if (token!.type === "IDENTIFIER") {
+      const word = String(token!.value);
+      const line = token!.line;
       const next1 = peek(1);
 
       if (next1 && (next1.type === "PLUS_PLUS" || next1.type === "MINUS_MINUS")) {
@@ -667,192 +1348,14 @@ function createExpressionParser(
         return { type: "CALL", name: word, args: parseArguments(word, line), line };
       }
 
-      if (word === "first" && isIdent(next1, "of")) {
-        advance();
-        advance();
-        return { type: "FIRST_OF", target: parsePostfix(line), line };
-      }
-      if (word === "last" && isIdent(next1, "of")) {
-        advance();
-        advance();
-        return { type: "LAST_OF", target: parsePostfix(line), line };
-      }
-      if (word === "empty" && looksLikeExprFollower(next1)) {
-        advance();
-        return { type: "EMPTY_CHECK", target: parsePostfix(line), line };
-      }
-      if (word === "find" && isIdent(next1, "all") && hasTokenBeforeBoundary((t) => t.type === "IN")) {
-        advance();
-        advance();
-        const needle = withStopWords(["in"], () => parseExpression(line));
-        if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'find all x in list'.", line, "Parser");
-        advance();
-        return { type: "FIND_ALL_IN", needle, target: parseBitwiseOr(line), line };
-      }
-      if (word === "find" && looksLikeExprFollower(next1) && hasTokenBeforeBoundary((t) => t.type === "IN")) {
-        advance();
-        const needle = withStopWords(["in"], () => parseExpression(line));
-        if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'find x in list'.", line, "Parser");
-        advance();
-        return { type: "FIND_IN", needle, target: parseBitwiseOr(line), line };
-      }
-      if (word === "count" && looksLikeExprFollower(next1) && hasTokenBeforeBoundary((t) => t.type === "IN")) {
-        advance();
-        const needle = withStopWords(["in"], () => parseExpression(line));
-        if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'count x in list'.", line, "Parser");
-        advance();
-        return { type: "COUNT_IN", needle, target: parseBitwiseOr(line), line };
-      }
-      if (word === "replace" && isIdent(next1, "all") && hasTokenBeforeBoundary((t) => isIdent(t, "with"))) {
-        advance();
-        advance();
-        const oldNode = withStopWords(["with"], () => parseExpression(line));
-        expectIdent("with", "Expected 'with' in 'replace all \"a\" with \"b\" in text'.", line);
-        const newNode = withStopWords(["in"], () => parseExpression(line));
-        if (!peek() || peek()!.type !== "IN") {
-          throw new LanguageError("Expected 'in' in 'replace all \"a\" with \"b\" in text'.", line, "Parser");
-        }
-        advance();
-        const target = parsePostfix(line);
-        return { type: "REPLACE_ALL_STR", oldNode, newNode, target, line };
-      }
-      if (word === "slice" && looksLikeExprFollower(next1) && hasTokenBeforeBoundary((t) => isIdent(t, "from") || isIdent(t, "to"))) {
-        advance();
-        const target = withStopWords(["from", "to"], () => parsePostfix(line));
-        let start: ExprNode | null = null;
-        let end: ExprNode | null = null;
-        let step: ExprNode | null = null;
-        if (isIdent(peek(), "from")) {
-          advance();
-          start = withStopWords(["to", "step"], () => parseExpression(line));
-        }
-        if (isIdent(peek(), "to")) {
-          advance();
-          end = withStopWords(["step"], () => parseExpression(line));
-        }
-        if (isIdent(peek(), "step")) {
-          advance();
-          step = parseBitwiseOr(line);
-        }
-        if (!start && !end && !step) {
-          throw new LanguageError("Use 'slice list from 2 to 4', 'from 2', 'to 4', or 'step 2'.", line, "Parser");
-        }
-        return { type: "SLICE_KW", target, start, end, step, line };
-      }
-      if (word === "take" && (isIdent(next1, "first") || isIdent(next1, "last"))) {
-        advance();
-        const side = String(advance().value) as "first" | "last";
-        const countNode = withStopWords(["of"], () => parseExpression(line));
-        expectIdent("of", `Expected 'of' in 'take ${side} N of list'.`, line);
-        const target = parseBitwiseOr(line);
-        return { type: "TAKE_KW", side, countNode, target, line };
-      }
-      if (word === "each" && next1 && next1.type === "IDENTIFIER" && peek(2) && peek(2)!.type === "IN") {
-        advance();
-        const bindings: ComprehensionBinding[] = [];
-        while (true) {
-          const vTok = peek();
-          if (!vTok || vTok.type !== "IDENTIFIER") {
-            throw new LanguageError("Expected a variable name in 'each' comprehension.", line, "Parser");
-          }
-          advance();
-          if (!peek() || peek()!.type !== "IN") {
-            throw new LanguageError("Expected 'in' in 'each' comprehension.", line, "Parser");
-          }
-          advance();
-          const iterNode = withStopWords(["where", "give"], () => parseBitwiseOr(line));
-          bindings.push({ varName: String(vTok.value), iterNode });
-          if (peek() && peek()!.type === "COMMA" && peek(1) && peek(1)!.type === "IDENTIFIER" && peek(2) && peek(2)!.type === "IN") {
-            advance();
-            continue;
-          }
-          break;
-        }
-        let whereNode: ExprNode | null = null;
-        let giveNode: ExprNode | null = null;
-        if (isIdent(peek(), "where")) {
-          advance();
-          whereNode = withStopWords(["give"], () => parseExpression(line));
-        }
-        if (isIdent(peek(), "give")) {
-          advance();
-          giveNode = parseExpression(line);
-        }
-        if (!whereNode && !giveNode) {
-          throw new LanguageError("Expected 'where' or 'give' in 'each' comprehension.", line, "Parser");
-        }
-        return { type: "COMPREHENSION", bindings, whereNode, giveNode, line };
-      }
-      if ((word === "any" || word === "all") && next1 && next1.type === "IDENTIFIER" && peek(2) && peek(2)!.type === "IN") {
-        advance();
-        const varName = String(advance().value);
-        advance();
-        const iterNode = withStopWords(["where"], () => parseBitwiseOr(line));
-        expectIdent("where", `Expected 'where' in '${word} ${varName} in list where ...'.`, line);
-        const condNode = parseExpression(line);
-        return { type: word === "any" ? "ANY_WHERE" : "ALL_WHERE", varName, iterNode, condNode, line };
-      }
-      if (word === "flatten" && looksLikeExprFollower(next1)) {
-        advance();
-        return { type: "FLATTEN", target: parsePostfix(line), line };
-      }
-      if (word === "transpose" && looksLikeExprFollower(next1)) {
-        advance();
-        return { type: "TRANSPOSE", target: parsePostfix(line), line };
-      }
-      if (word === "column" && looksLikeExprFollower(next1) && hasTokenBeforeBoundary((t) => isIdent(t, "of"))) {
-        advance();
-        const colNode = withStopWords(["of"], () => parseExpression(line));
-        expectIdent("of", "Expected 'of' in 'column N of grid'.", line);
-        return { type: "COLUMN_OF", colNode, target: parsePostfix(line), line };
-      }
-      if (word === "unique" && looksLikeExprFollower(next1)) {
-        advance();
-        return { type: "UNIQUE", target: parsePostfix(line), line };
-      }
-      if (word === "join" && looksLikeExprFollower(next1) && hasTokenBeforeBoundary((t) => isIdent(t, "with"))) {
-        advance();
-        const target = withStopWords(["with"], () => parseExpression(line));
-        expectIdent("with", "Expected 'with' in 'join list with \", \"'.", line);
-        return { type: "JOIN_WITH", target, sepNode: parseBitwiseOr(line), line };
-      }
-      if (word === "split" && looksLikeExprFollower(next1) && hasTokenBeforeBoundary((t) => isIdent(t, "by"))) {
-        advance();
-        const target = withStopWords(["by"], () => parseExpression(line));
-        expectIdent("by", "Expected 'by' in 'split text by \" \"'.", line);
-        return { type: "SPLIT_BY", target, sepNode: parseBitwiseOr(line), line };
-      }
-      if (word === "zip" && looksLikeExprFollower(next1) && hasTokenBeforeBoundary((t) => t.type === "AND")) {
-        advance();
-        const left = withStopWords(["and"], () => parseComparison(line));
-        if (!peek() || peek()!.type !== "AND") throw new LanguageError("Expected 'and' in 'zip a and b'.", line, "Parser");
-        advance();
-        return { type: "ZIP_AND", left, right: parseBitwiseOr(line), line };
-      }
-      if (word === "gcd" && isIdent(next1, "of")) {
-        advance();
-        advance();
-        const a = withStopWords(["and"], () => parseComparison(line));
-        if (!peek() || peek()!.type !== "AND") throw new LanguageError("Expected 'and' in 'gcd of a and b'.", line, "Parser");
-        advance();
-        return { type: "GCD_OF", a, b: parseBitwiseOr(line), line };
-      }
-      if (word === "factorial" && isIdent(next1, "of")) {
-        advance();
-        advance();
-        return { type: "FACTORIAL_OF", n: parsePostfix(line), line };
-      }
-      if (word === "digits" && isIdent(next1, "of")) {
-        advance();
-        advance();
-        return { type: "DIGITS_OF", n: parsePostfix(line), line };
-      }
+      const kwExpr = tryParseKeywordExpression(word, line);
+      if (kwExpr) return kwExpr;
 
       advance();
       return { type: "VAR_REF", name: word, line };
     }
 
-    if (token.type === "LPAREN") {
+    if (token!.type === "LPAREN") {
       const openToken = advance();
       if (peek() && peek()!.type === "RPAREN") {
         throw new LanguageError("Empty parentheses '()' aren't a valid value.", openToken.line, "Parser");
@@ -869,18 +1372,30 @@ function createExpressionParser(
       return inner;
     }
 
-    if (token.type === "EQUALS") {
+    if (token!.type === "EQUALS") {
       throw new LanguageError(
         "Found '=' inside an expression or condition. Use '==' to compare values, not '='.",
-        token.line,
+        token!.line,
         "Parser",
       );
     }
 
-    throw new LanguageError(`Unexpected ${tokenLabel(token)} in expression.`, token.line, "Parser");
+    throw new LanguageError(`Unexpected ${tokenLabel(token)} in expression.`, token!.line, "Parser");
   }
 
-  return { parseExpression, parseArguments, parsePrimary, parsePostfix, withStopWords, isIdent, expectIdent };
+  return {
+    parseExpression,
+    parseArguments,
+    parsePrimary,
+    parsePostfix,
+    parsePhraseOperand,
+    parsePhraseTarget,
+    parseSetOrDictLiteral,
+    withStopWords,
+    isIdent,
+    expectIdent,
+    tryReadConvertAs,
+  };
 }
 
 export function parseExpressionTokens(tokens: Token[], lineNumber: number, insideFail = false): ExprNode {
@@ -911,8 +1426,18 @@ export function parse(tokens: Token[]): StmtNode[] {
     return `'${token.raw ?? String(token.value)}'`;
   };
 
-  const { parseExpression, parseArguments, parsePrimary, parsePostfix, withStopWords, isIdent, expectIdent } =
-    createExpressionParser(peek, advance, tokenLabel, () => failBlockDepth > 0);
+  const {
+    parseExpression,
+    parseArguments,
+    parsePrimary,
+    parsePostfix,
+    parsePhraseOperand,
+    parsePhraseTarget,
+    withStopWords,
+    isIdent,
+    expectIdent,
+    tryReadConvertAs,
+  } = createExpressionParser(peek, advance, tokenLabel, () => failBlockDepth > 0);
 
   function skipSeparators(): void {
     while (peek() && (peek()!.type === "NEWLINE" || peek()!.type === "SEMICOLON")) advance();
@@ -1071,11 +1596,7 @@ export function parse(tokens: Token[]): StmtNode[] {
       const branchLabel = isFirstBranch ? "'if' block" : "'else if' block";
 
       if (!peek() || isEndOfStatement(peek()) || peek()!.type === "THEN" || peek()!.type === "LBRACE") {
-        throw new LanguageError(
-          `Expected a condition after 'if' on line ${keywordTok.line}.`,
-          keywordTok.line,
-          "Parser",
-        );
+        throw new LanguageError(`Expected a condition after 'if' on line ${keywordTok.line}.`, keywordTok.line, "Parser");
       }
 
       const condition = parseExpression(keywordTok.line);
@@ -1149,21 +1670,12 @@ export function parse(tokens: Token[]): StmtNode[] {
     }
 
     if (!peek() || peek()!.type !== "DO") {
-      throw new LanguageError(
-        "Missing 'do' after the condition in 'while' loop. Example: while a < 8 do a++",
-        line,
-        "Parser",
-      );
+      throw new LanguageError("Missing 'do' after the condition in 'while' loop. Example: while a < 8 do a++", line, "Parser");
     }
     advance();
 
     const bodyResult = parseBranchBody("'while' loop", insideFunction, stopOnElse, true);
-    if (
-      bodyResult.isBraced &&
-      peek() &&
-      !isEndOfStatement(peek()) &&
-      !(stopOnElse && peek()!.type === "ELSE")
-    ) {
+    if (bodyResult.isBraced && peek() && !isEndOfStatement(peek()) && !(stopOnElse && peek()!.type === "ELSE")) {
       throw new LanguageError(`Unexpected extra code ${tokenLabel(peek())} after closing '}'.`, peek()!.line, "Parser");
     }
 
@@ -1174,29 +1686,30 @@ export function parse(tokens: Token[]): StmtNode[] {
     const forTok = advance();
     const line = forTok.line;
 
-    if (isIdent(peek(), "each") && peek(1) && peek(1)!.type === "IDENTIFIER" && peek(2) && peek(2)!.type === "IN") {
+    // for each x in [nums] do ...  OR  for each k, v in [ages] do ...
+    if (
+      isIdent(peek(), "each") &&
+      peek(1)?.type === "IDENTIFIER" &&
+      (peek(2)?.type === "IN" || (peek(2)?.type === "COMMA" && peek(3)?.type === "IDENTIFIER" && peek(4)?.type === "IN"))
+    ) {
       advance();
       const varName = String(advance().value);
-      advance();
-      const iterExpr = parseExpression(line);
+      let valueVarName: string | undefined;
+      if (peek()?.type === "COMMA") {
+        advance();
+        valueVarName = String(advance().value);
+      }
+      advance(); // consume 'in'
+      const iterExpr = parsePhraseOperand(line);
       if (!peek() || peek()!.type !== "DO") {
-        throw new LanguageError(
-          `Missing 'do' in 'for each' loop. Example: for each ${varName} in nums do ...`,
-          line,
-          "Parser",
-        );
+        throw new LanguageError(`Missing 'do' in 'for each' loop. Example: for each ${varName} in [nums] do ...`, line, "Parser");
       }
       advance();
       const bodyResult = parseBranchBody("'for each' loop", insideFunction, stopOnElse, true);
-      if (
-        bodyResult.isBraced &&
-        peek() &&
-        !isEndOfStatement(peek()) &&
-        !(stopOnElse && peek()!.type === "ELSE")
-      ) {
+      if (bodyResult.isBraced && peek() && !isEndOfStatement(peek()) && !(stopOnElse && peek()!.type === "ELSE")) {
         throw new LanguageError(`Unexpected extra code ${tokenLabel(peek())} after closing '}'.`, peek()!.line, "Parser");
       }
-      return { type: "FOR_EACH", varName, iterExpr, body: bodyResult.body, line };
+      return { type: "FOR_EACH", varName, valueVarName, iterExpr, body: bodyResult.body, line };
     }
 
     const counters: string[] = [];
@@ -1212,16 +1725,10 @@ export function parse(tokens: Token[]): StmtNode[] {
       while (true) {
         const varTok = peek();
         if (!varTok || varTok.type !== "IDENTIFIER") {
-          throw new LanguageError(
-            `Expected a counter variable name after 'for', but found ${tokenLabel(varTok)}.`,
-            line,
-            "Parser",
-          );
+          throw new LanguageError(`Expected a counter variable name after 'for', but found ${tokenLabel(varTok)}.`, line, "Parser");
         }
         const name = String(varTok.value);
-        if (seen.has(name)) {
-          throw new LanguageError(`Duplicate loop counter '${name}' in 'for' loop.`, line, "Parser");
-        }
+        if (seen.has(name)) throw new LanguageError(`Duplicate loop counter '${name}' in 'for' loop.`, line, "Parser");
         seen.add(name);
         counters.push(name);
         advance();
@@ -1234,19 +1741,10 @@ export function parse(tokens: Token[]): StmtNode[] {
       }
 
       if (peek() && peek()!.type === "IN") {
-        throw new LanguageError(
-          "Use 'for each x in nums do ...' for lists/strings, or 'for i from 1 to 5 do ...' for numbers.",
-          line,
-          "Parser",
-        );
+        throw new LanguageError("Use 'for each x in [nums] do ...' for collections, or 'for i from 1 to 5 do ...' for numbers.", line, "Parser");
       }
-
       if (!isIdent(peek(), "from")) {
-        throw new LanguageError(
-          `Expected 'from' in 'for' loop. Example: for ${counters.join(", ")} from 1 to 5 do ...`,
-          line,
-          "Parser",
-        );
+        throw new LanguageError(`Expected 'from' in 'for' loop. Example: for ${counters.join(", ")} from 1 to 5 do ...`, line, "Parser");
       }
       advance();
       startExpr = withStopWords(["to"], () => parseExpression(line));
@@ -1255,32 +1753,19 @@ export function parse(tokens: Token[]): StmtNode[] {
     }
 
     if (!isIdent(peek(), "to")) {
-      throw new LanguageError(
-        "Expected 'to' in 'for' loop. Example: for 1 to 6 do ... or for i from 1 to 5 do ...",
-        line,
-        "Parser",
-      );
+      throw new LanguageError("Expected 'to' in 'for' loop. Example: for 1 to 6 do ... or for i from 1 to 5 do ...", line, "Parser");
     }
     advance();
 
     const endExpr = parseExpression(line);
 
     if (!peek() || peek()!.type !== "DO") {
-      throw new LanguageError(
-        "Missing 'do' in 'for' loop. Example: for 1 to 6 do ... or for i from 1 to 5 do ...",
-        line,
-        "Parser",
-      );
+      throw new LanguageError("Missing 'do' in 'for' loop. Example: for 1 to 6 do ... or for i from 1 to 5 do ...", line, "Parser");
     }
     advance();
 
     const bodyResult = parseBranchBody("'for' loop", insideFunction, stopOnElse, true);
-    if (
-      bodyResult.isBraced &&
-      peek() &&
-      !isEndOfStatement(peek()) &&
-      !(stopOnElse && peek()!.type === "ELSE")
-    ) {
+    if (bodyResult.isBraced && peek() && !isEndOfStatement(peek()) && !(stopOnElse && peek()!.type === "ELSE")) {
       throw new LanguageError(`Unexpected extra code ${tokenLabel(peek())} after closing '}'.`, peek()!.line, "Parser");
     }
 
@@ -1293,11 +1778,7 @@ export function parse(tokens: Token[]): StmtNode[] {
     const defLine = nameToken.line;
 
     if (UNSUPPORTED_KEYWORDS.has(funcName) || BUILTIN_NAMES.has(funcName)) {
-      throw new LanguageError(
-        `'${funcName}' is a reserved word or built-in function and cannot be redefined.`,
-        defLine,
-        "Parser",
-      );
+      throw new LanguageError(`'${funcName}' is a reserved word or built-in function and cannot be redefined.`, defLine, "Parser");
     }
 
     advance();
@@ -1313,11 +1794,7 @@ export function parse(tokens: Token[]): StmtNode[] {
           throw new LanguageError(`Missing closing ')' in parameter list for function '${funcName}'.`, defLine, "Parser");
         }
         if (param.type !== "IDENTIFIER") {
-          throw new LanguageError(
-            `Function parameter must be a variable name, but found ${tokenLabel(param)}.`,
-            defLine,
-            "Parser",
-          );
+          throw new LanguageError(`Function parameter must be a variable name, but found ${tokenLabel(param)}.`, defLine, "Parser");
         }
         const pName = String(param.value);
         if (seenParams.has(pName)) {
@@ -1338,11 +1815,7 @@ export function parse(tokens: Token[]): StmtNode[] {
           advance();
           break;
         }
-        throw new LanguageError(
-          `Expected ',' or ')' in parameter list for '${funcName}', but found ${tokenLabel(peek())}.`,
-          defLine,
-          "Parser",
-        );
+        throw new LanguageError(`Expected ',' or ')' in parameter list for '${funcName}', but found ${tokenLabel(peek())}.`, defLine, "Parser");
       }
     }
 
@@ -1373,18 +1846,6 @@ export function parse(tokens: Token[]): StmtNode[] {
     };
   }
 
-  function parseMutationTarget(line: number): MutationTargetNode {
-    const tok = peek();
-    if (!tok || tok.type !== "IDENTIFIER") {
-      throw new LanguageError(`Expected a list or string variable name, but found ${tokenLabel(tok)}.`, line, "Parser");
-    }
-    const node = parsePostfix(line);
-    if (node.type !== "VAR_REF" && node.type !== "INDEX") {
-      throw new LanguageError("Target must be a variable or sublist (like 'nums' or 'grid[2]').", line, "Parser");
-    }
-    return node;
-  }
-
   function maybeWrapUntil(
     innerStmt: StmtNode,
     lineNumber: number,
@@ -1396,18 +1857,14 @@ export function parse(tokens: Token[]): StmtNode[] {
       const untilTok = advance();
       if (!peek() || isEndOfStatement(peek())) {
         throw new LanguageError(
-          "Expected a condition after 'until'. Example: int(get age: [age]) until age > 0",
+          "Expected a condition after 'until'. Example: get age: [age] as integer until age > 0",
           untilTok.line,
           "Parser",
         );
       }
       const condition = parseExpression(untilTok.line);
       if (peek() && peek()!.type === "EQUALS") {
-        throw new LanguageError(
-          "Found '=' in 'until' condition. Use '==' to compare values, not '='.",
-          peek()!.line,
-          "Parser",
-        );
+        throw new LanguageError("Found '=' in 'until' condition. Use '==' to compare values, not '='.", peek()!.line, "Parser");
       }
       expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
       return { type: "INPUT_UNTIL", stmt: innerStmt, condition, line: lineNumber };
@@ -1426,11 +1883,9 @@ export function parse(tokens: Token[]): StmtNode[] {
     const tryTok = advance();
     const line = tryTok.line;
 
-    // Supports both braced multiline try and one-line try (no braces)
     const tryResult = parseBranchBody("'try' block", insideFunction, false, insideLoop, true);
     const tryBody = tryResult.body;
 
-    // Allow 'fail' on same line (for both one-line and braced try) or on the next line after braced try
     let failOffset = -1;
     if (peek() && peek()!.type === "FAIL") {
       failOffset = 0;
@@ -1441,16 +1896,11 @@ export function parse(tokens: Token[]): StmtNode[] {
     }
 
     if (failOffset === -1) {
-      throw new LanguageError(
-        "Missing 'fail if error do' after 'try'. Example: try { ... } fail if error do { put [error] }",
-        line,
-        "Parser",
-      );
+      throw new LanguageError("Missing 'fail if error do' after 'try'. Example: try { ... } fail if error do { put [error] }", line, "Parser");
     }
     for (let k = 0; k < failOffset; k++) advance();
     const failTok = advance();
 
-    // Detect removed old syntax: fail (message) { ... } or fail { ... }
     if (peek() && (peek()!.type === "LPAREN" || peek()!.type === "LBRACE")) {
       throw new LanguageError(
         "Old syntax 'fail (message) { ... }' was removed. Use 'fail if error do { ... }' (or one line: 'try ... fail if error do ...') and read the error text with 'error'.",
@@ -1460,29 +1910,15 @@ export function parse(tokens: Token[]): StmtNode[] {
     }
 
     if (!peek() || peek()!.type !== "IF") {
-      throw new LanguageError(
-        "Expected 'if error do' after 'fail'. Example: try { ... } fail if error do { put [error] }",
-        failTok.line,
-        "Parser",
-      );
+      throw new LanguageError("Expected 'if error do' after 'fail'. Example: try { ... } fail if error do { put [error] }", failTok.line, "Parser");
     }
     advance();
-
     if (!peek() || peek()!.type !== "ERROR_KW") {
-      throw new LanguageError(
-        "Expected 'error' after 'fail if'. Example: fail if error do { put [error] }",
-        failTok.line,
-        "Parser",
-      );
+      throw new LanguageError("Expected 'error' after 'fail if'. Example: fail if error do { put [error] }", failTok.line, "Parser");
     }
     advance();
-
     if (!peek() || peek()!.type !== "DO") {
-      throw new LanguageError(
-        "Expected 'do' after 'fail if error'. Example: fail if error do { put [error] }",
-        failTok.line,
-        "Parser",
-      );
+      throw new LanguageError("Expected 'do' after 'fail if error'. Example: fail if error do { put [error] }", failTok.line, "Parser");
     }
     advance();
 
@@ -1522,13 +1958,8 @@ export function parse(tokens: Token[]): StmtNode[] {
       expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
       return { type: "IMPORT", target: tok.target ?? String(tok.value), line: lineNumber };
     }
-
     if (first.type === "IMPORT") {
-      throw new LanguageError(
-        "Use angle brackets for imports: import <name> or import <https://example.com/lib.ars>",
-        lineNumber,
-        "Parser",
-      );
+      throw new LanguageError("Use angle brackets for imports: import <name> or import <https://example.com/lib.ars>", lineNumber, "Parser");
     }
 
     if (first.type === "DELETE") {
@@ -1536,11 +1967,21 @@ export function parse(tokens: Token[]): StmtNode[] {
       const names: string[] = [];
       while (true) {
         const tok = peek();
-        if (!tok || tok.type !== "IDENTIFIER") {
-          throw new LanguageError(`Expected a variable name after 'delete', but found ${tokenLabel(tok)}.`, lineNumber, "Parser");
+        if (tok && tok.type === "IDENTIFIER") {
+          throw new LanguageError(
+            `Variables in keyword phrases must be in square brackets — did you mean [${String(tok.value)}]?`,
+            tok.line,
+            "Parser",
+          );
         }
-        names.push(String(tok.value));
-        advance();
+        if (!tok || tok.type !== "LBRACKET") {
+          throw new LanguageError(`Expected a bracketed variable name after 'delete' (like delete [x]), but found ${tokenLabel(tok)}.`, lineNumber, "Parser");
+        }
+        const target = parsePhraseOperand(lineNumber);
+        if (target.type !== "VAR_REF") {
+          throw new LanguageError("delete only removes variable names (example: delete [a], [b]).", lineNumber, "Parser");
+        }
+        names.push(target.name);
         if (peek() && peek()!.type === "COMMA") {
           advance();
           continue;
@@ -1551,9 +1992,7 @@ export function parse(tokens: Token[]): StmtNode[] {
       return { type: "DELETE_VARS", names, line: lineNumber };
     }
 
-    if (first.type === "TRY") {
-      return parseTryStatement(insideFunction, insideLoop, stopOnRBrace, stopOnElse, stopOnFail);
-    }
+    if (first.type === "TRY") return parseTryStatement(insideFunction, insideLoop, stopOnRBrace, stopOnElse, stopOnFail);
     if (first.type === "FAIL") {
       if (peek(1) && (peek(1)!.type === "LPAREN" || peek(1)!.type === "LBRACE")) {
         throw new LanguageError(
@@ -1566,27 +2005,15 @@ export function parse(tokens: Token[]): StmtNode[] {
     }
     if (first.type === "ERROR_KW") {
       if (failBlockDepth === 0) {
-        throw new LanguageError(
-          "'error' is a reserved word and can only be used inside a 'fail if error do' block.",
-          lineNumber,
-          "Parser",
-        );
+        throw new LanguageError("'error' is a reserved word and can only be used inside a 'fail if error do' block.", lineNumber, "Parser");
       }
       throw new LanguageError("Cannot assign to or modify reserved word 'error'.", lineNumber, "Parser");
     }
 
-    if (first.type === "RBRACE") {
-      throw new LanguageError("Unexpected '}' — there is no matching opening '{'.", lineNumber, "Parser");
-    }
-    if (first.type === "ELSE") {
-      throw new LanguageError("Found 'else' without a matching 'if' statement.", lineNumber, "Parser");
-    }
-    if (first.type === "THEN") {
-      throw new LanguageError("Found 'then' without a matching 'if' statement.", lineNumber, "Parser");
-    }
-    if (first.type === "DO") {
-      throw new LanguageError("Found 'do' without a matching 'while' or 'for' loop.", lineNumber, "Parser");
-    }
+    if (first.type === "RBRACE") throw new LanguageError("Unexpected '}' — there is no matching opening '{'.", lineNumber, "Parser");
+    if (first.type === "ELSE") throw new LanguageError("Found 'else' without a matching 'if' statement.", lineNumber, "Parser");
+    if (first.type === "THEN") throw new LanguageError("Found 'then' without a matching 'if' statement.", lineNumber, "Parser");
+    if (first.type === "DO") throw new LanguageError("Found 'do' without a matching 'while' or 'for' loop.", lineNumber, "Parser");
 
     if (first.type === "PUT_TEMPLATE") {
       const tok = advance();
@@ -1596,7 +2023,10 @@ export function parse(tokens: Token[]): StmtNode[] {
 
     if (first.type === "GET_TEMPLATE") {
       const tok = advance();
-      return maybeWrapUntil(parseGetTemplate(tok), lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
+      const getStmt = parseGetTemplate(tok);
+      const conv = tryReadConvertAs();
+      if (conv) getStmt.convertAs = conv;
+      return maybeWrapUntil(getStmt, lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
     }
 
     if (first.type === "STOP") {
@@ -1639,33 +2069,22 @@ export function parse(tokens: Token[]): StmtNode[] {
       const opTok = peek();
 
       if (!opTok || (opTok.type !== "EQUALS" && opTok.type !== "COMPOUND_ASSIGN")) {
-        throw new LanguageError(
-          `Expected '=' or a shortcut assignment after '@...' (got ${tokenLabel(opTok)}).`,
-          lineNumber,
-          "Parser",
-        );
+        throw new LanguageError(`Expected '=' or a shortcut assignment after '@...' (got ${tokenLabel(opTok)}).`, lineNumber, "Parser");
       }
       advance();
       const valueNode = parseExpression(lineNumber);
-      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse);
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
 
       if (opTok.type === "COMPOUND_ASSIGN") {
         const rawOp = String(opTok.value);
-        return {
-          type: "DEREF_COMPOUND_ASSIGN",
-          addrNode,
-          op: COMPOUND_TO_OP[rawOp],
-          rawOp,
-          valueNode,
-          line: lineNumber,
-        };
+        return { type: "DEREF_COMPOUND_ASSIGN", addrNode, op: COMPOUND_TO_OP[rawOp], rawOp, valueNode, line: lineNumber };
       }
       return { type: "DEREF_ASSIGN", addrNode, valueNode, line: lineNumber };
     }
 
     if (first.type !== "IDENTIFIER") {
       throw new LanguageError(
-        `A line must start with a variable name, '@address', function call/def, 'if', 'while', 'for', 'try', 'put', 'get', or 'import' (got ${tokenLabel(first)}).`,
+        `A line must start with a variable name, '@address', function call/def, 'if', 'while', 'for', 'try', 'put', 'get', 'delete', or 'import' (got ${tokenLabel(first)}).`,
         lineNumber,
         "Parser",
       );
@@ -1706,27 +2125,49 @@ export function parse(tokens: Token[]): StmtNode[] {
       nextTok1.type === "EQUALS" ||
       nextTok1.type === "COMPOUND_ASSIGN" ||
       nextTok1.type === "COMMA" ||
-      nextTok1.type === "LBRACKET" ||
+      (nextTok1.type === "LBRACKET" && !nextTok1.spaceBefore) ||
       isEndOfStatement(nextTok1);
 
+    // sort [nums] / reverse [nums] (mutating statements)
+    if (!isVarLike && firstWord === "sort") {
+      advance();
+      const target = parsePhraseTarget(lineNumber);
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
+      return { type: "SORT_IN_PLACE", target, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "reverse") {
+      advance();
+      const target = parsePhraseTarget(lineNumber);
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
+      return { type: "REVERSE_IN_PLACE", target, line: lineNumber };
+    }
+
+    // add x to [target] [at i]  |  add n of x to [target] [at i]  |  add "key" as val to [dict]
     if (!isVarLike && firstWord === "add") {
       advance();
       let countNode: ExprNode | null = null;
-      let valueNode = withStopWords(["of", "to"], () => parseExpression(lineNumber));
-      if (isIdent(peek(), "of")) {
+      let asValueNode: ExprNode | null = null;
+      let valueNode = withStopWords(["of", "as", "to"], () => parsePhraseOperand(lineNumber));
+      if (isIdent(peek(), "as")) {
+        advance();
+        asValueNode = withStopWords(["to"], () => parsePhraseOperand(lineNumber));
+      } else if (isIdent(peek(), "of")) {
         advance();
         countNode = valueNode;
-        valueNode = withStopWords(["to"], () => parseExpression(lineNumber));
+        valueNode = withStopWords(["to"], () => parsePhraseOperand(lineNumber));
       }
-      expectIdent("to", "Expected 'to' in 'add' statement. Example: add 5 to nums", lineNumber);
-      const target = withStopWords(["at"], () => parseMutationTarget(lineNumber));
+      expectIdent("to", "Expected 'to' in 'add' statement. Example: add 5 to [nums]", lineNumber);
+      const target = withStopWords(["at"], () => parsePhraseTarget(lineNumber));
       let indexNode: ExprNode | null = null;
       if (isIdent(peek(), "at")) {
+        if (asValueNode) {
+          throw new LanguageError("Cannot use 'at' when adding a key/value pair to a dictionary.", lineNumber, "Parser");
+        }
         advance();
-        indexNode = parseExpression(lineNumber);
+        indexNode = parsePhraseOperand(lineNumber);
       }
       expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
-      return { type: "ADD_TO", valueNode, countNode, target, indexNode, line: lineNumber };
+      return { type: "ADD_TO", valueNode, countNode, target, indexNode, asValueNode, line: lineNumber };
     }
 
     if (!isVarLike && firstWord === "remove") {
@@ -1737,16 +2178,16 @@ export function parse(tokens: Token[]): StmtNode[] {
       if (isIdent(peek(), "all")) {
         mode = "all";
         advance();
-        valueNode = withStopWords(["from"], () => parseExpression(lineNumber));
+        valueNode = withStopWords(["from"], () => parsePhraseOperand(lineNumber));
       } else if (isIdent(peek(), "at")) {
         mode = "at";
         advance();
-        indexNode = withStopWords(["from"], () => parseExpression(lineNumber));
+        indexNode = withStopWords(["from"], () => parsePhraseOperand(lineNumber));
       } else {
-        valueNode = withStopWords(["from"], () => parseExpression(lineNumber));
+        valueNode = withStopWords(["from"], () => parsePhraseOperand(lineNumber));
       }
-      expectIdent("from", "Expected 'from' in 'remove' statement. Example: remove 5 from nums", lineNumber);
-      const target = parseMutationTarget(lineNumber);
+      expectIdent("from", "Expected 'from' in 'remove' statement. Example: remove 5 from [nums]", lineNumber);
+      const target = parsePhraseTarget(lineNumber);
       expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
       return { type: "REMOVE_FROM", mode, valueNode, indexNode, target, line: lineNumber };
     }
@@ -1755,45 +2196,45 @@ export function parse(tokens: Token[]): StmtNode[] {
       advance();
       if (isIdent(peek(), "all")) {
         advance();
-        const oldNode = withStopWords(["with"], () => parseExpression(lineNumber));
-        expectIdent("with", "Expected 'with' in 'replace all \"a\" with \"b\" in text'.", lineNumber);
-        const newNode = withStopWords(["in"], () => parseExpression(lineNumber));
+        const oldNode = withStopWords(["with"], () => parsePhraseOperand(lineNumber));
+        expectIdent("with", "Expected 'with' in 'replace all \"a\" with \"b\" in [text]'.", lineNumber);
+        const newNode = withStopWords(["in"], () => parsePhraseOperand(lineNumber));
         if (!peek() || peek()!.type !== "IN") {
-          throw new LanguageError("Expected 'in' in 'replace all \"a\" with \"b\" in text'.", lineNumber, "Parser");
+          throw new LanguageError("Expected 'in' in 'replace all \"a\" with \"b\" in [text]'.", lineNumber, "Parser");
         }
         advance();
-        const target = parseMutationTarget(lineNumber);
+        const target = parsePhraseTarget(lineNumber);
         expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
         return { type: "REPLACE_ALL_STMT", oldNode, newNode, target, line: lineNumber };
       }
-      const indexNode = withStopWords(["in"], () => parseExpression(lineNumber));
+      const indexNode = withStopWords(["in"], () => parsePhraseOperand(lineNumber));
       if (!peek() || peek()!.type !== "IN") {
-        throw new LanguageError("Expected 'in' in 'replace i in list with x'.", lineNumber, "Parser");
+        throw new LanguageError("Expected 'in' in 'replace [i] in [list] with [x]'.", lineNumber, "Parser");
       }
       advance();
-      const target = withStopWords(["with"], () => parseMutationTarget(lineNumber));
-      expectIdent("with", "Expected 'with' in 'replace i in list with x'.", lineNumber);
-      const valueNode = parseExpression(lineNumber);
+      const target = withStopWords(["with"], () => parsePhraseTarget(lineNumber));
+      expectIdent("with", "Expected 'with' in 'replace [i] in [list] with [x]'.", lineNumber);
+      const valueNode = parsePhraseOperand(lineNumber);
       expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
       return { type: "REPLACE_AT", indexNode, target, valueNode, line: lineNumber };
     }
 
     if (!isVarLike && firstWord === "swap") {
       advance();
-      const firstPart = withStopWords(["and"], () => parseExpression(lineNumber));
+      const firstPart = withStopWords(["and"], () => parsePhraseOperand(lineNumber));
       if (!peek() || peek()!.type !== "AND") {
-        throw new LanguageError("Expected 'and' in 'swap'. Example: swap a and b  or  swap 1 and 2 in nums", lineNumber, "Parser");
+        throw new LanguageError("Expected 'and' in 'swap'. Example: swap [a] and [b]  or  swap 1 and 2 in [nums]", lineNumber, "Parser");
       }
       advance();
-      const secondPart = withStopWords(["in"], () => parseExpression(lineNumber));
+      const secondPart = withStopWords(["in"], () => parsePhraseOperand(lineNumber));
       if (peek() && peek()!.type === "IN") {
         advance();
-        const target = parseMutationTarget(lineNumber);
+        const target = parsePhraseTarget(lineNumber);
         expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
         return { type: "SWAP_IN_LIST", iNode: firstPart, jNode: secondPart, target, line: lineNumber };
       }
       if (firstPart.type !== "VAR_REF" || secondPart.type !== "VAR_REF") {
-        throw new LanguageError("swap a and b requires two variable names (or use: swap 1 and 2 in list).", lineNumber, "Parser");
+        throw new LanguageError("swap [a] and [b] requires two bracketed variable names (or use: swap 1 and 2 in [list]).", lineNumber, "Parser");
       }
       expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
       return { type: "SWAP_VARS", aName: firstPart.name, bName: secondPart.name, line: lineNumber };
@@ -1801,7 +2242,7 @@ export function parse(tokens: Token[]): StmtNode[] {
 
     if (!isVarLike && firstWord === "clear") {
       advance();
-      const target = parseMutationTarget(lineNumber);
+      const target = parsePhraseTarget(lineNumber);
       expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
       return { type: "CLEAR_TARGET", target, line: lineNumber };
     }
@@ -1811,11 +2252,7 @@ export function parse(tokens: Token[]): StmtNode[] {
       while (true) {
         const targetTok = peek();
         if (!targetTok || targetTok.type !== "IDENTIFIER") {
-          throw new LanguageError(
-            `Expected a variable name in multiple assignment, but found ${tokenLabel(targetTok)}.`,
-            lineNumber,
-            "Parser",
-          );
+          throw new LanguageError(`Expected a variable name in multiple assignment, but found ${tokenLabel(targetTok)}.`, lineNumber, "Parser");
         }
         targets.push(String(targetTok.value));
         advance();
@@ -1828,11 +2265,7 @@ export function parse(tokens: Token[]): StmtNode[] {
 
       const eqTok = peek();
       if (!eqTok || eqTok.type !== "EQUALS") {
-        throw new LanguageError(
-          `Expected '=' after variable list (${targets.join(", ")}), but found ${tokenLabel(eqTok)}.`,
-          lineNumber,
-          "Parser",
-        );
+        throw new LanguageError(`Expected '=' after variable list (${targets.join(", ")}), but found ${tokenLabel(eqTok)}.`, lineNumber, "Parser");
       }
       advance();
 
@@ -1862,34 +2295,16 @@ export function parse(tokens: Token[]): StmtNode[] {
       const targetNode = parsePostfix(lineNumber);
       const opTok = peek();
       if (targetNode.type !== "INDEX" || !opTok || (opTok.type !== "EQUALS" && opTok.type !== "COMPOUND_ASSIGN")) {
-        throw new LanguageError(
-          `Expected '=' or a shortcut assignment after indexed item (got ${tokenLabel(opTok)}).`,
-          lineNumber,
-          "Parser",
-        );
+        throw new LanguageError(`Expected '=' or a shortcut assignment after indexed item (got ${tokenLabel(opTok)}).`, lineNumber, "Parser");
       }
       advance();
       const valueNode = parseExpression(lineNumber);
-      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse);
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
       if (opTok.type === "COMPOUND_ASSIGN") {
         const rawOp = String(opTok.value);
-        return {
-          type: "INDEX_COMPOUND_ASSIGN",
-          target: targetNode.target,
-          indexNode: targetNode.index,
-          op: COMPOUND_TO_OP[rawOp],
-          rawOp,
-          valueNode,
-          line: lineNumber,
-        };
+        return { type: "INDEX_COMPOUND_ASSIGN", target: targetNode.target, indexNode: targetNode.index, op: COMPOUND_TO_OP[rawOp], rawOp, valueNode, line: lineNumber };
       }
-      return {
-        type: "INDEX_ASSIGN",
-        target: targetNode.target,
-        indexNode: targetNode.index,
-        valueNode,
-        line: lineNumber,
-      };
+      return { type: "INDEX_ASSIGN", target: targetNode.target, indexNode: targetNode.index, valueNode, line: lineNumber };
     }
 
     const nameToken = advance();
@@ -1905,14 +2320,7 @@ export function parse(tokens: Token[]): StmtNode[] {
       const rawOp = String(next.value);
       const valueNode = parseExpression(lineNumber);
       expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
-      return {
-        type: "COMPOUND_ASSIGN",
-        name,
-        op: COMPOUND_TO_OP[rawOp],
-        rawOp,
-        valueNode,
-        line: lineNumber,
-      };
+      return { type: "COMPOUND_ASSIGN", name, op: COMPOUND_TO_OP[rawOp], rawOp, valueNode, line: lineNumber };
     }
 
     if (next.type !== "EQUALS") {
@@ -1929,11 +2337,7 @@ export function parse(tokens: Token[]): StmtNode[] {
         parseExpression(lineNumber);
         rhsCount++;
       }
-      throw new LanguageError(
-        `Multiple assignment count mismatch: 1 variable on the left, but ${rhsCount} values on the right.`,
-        lineNumber,
-        "Parser",
-      );
+      throw new LanguageError(`Multiple assignment count mismatch: 1 variable on the left, but ${rhsCount} values on the right.`, lineNumber, "Parser");
     }
 
     const assignStmt: StmtNode = { type: "ASSIGNMENT", name, valueNode, line: lineNumber };
