@@ -1,0 +1,287 @@
+export type ErrorStage = "Lexer" | "Parser" | "Evaluator" | "Runtime";
+
+export interface ErrorInfo {
+  stage: ErrorStage;
+  line: number;
+  message: string;
+  sourceLine: string;
+}
+
+export type TokenType =
+  | "BOOL"
+  | "RETURN"
+  | "IF"
+  | "ELSE"
+  | "THEN"
+  | "WHILE"
+  | "FOR"
+  | "DO"
+  | "STOP"
+  | "SKIP"
+  | "PUT"
+  | "GET"
+  | "IN"
+  | "IMPORT"
+  | "DELETE"
+  | "TRY"
+  | "FAIL"
+  | "ERROR_KW"
+  | "AND"
+  | "OR"
+  | "NOT"
+  | "XOR"
+  | "NAND"
+  | "NOR"
+  | "XNOR"
+  | "IS"
+  | "COMPOUND_ASSIGN"
+  | "SLASH_SLASH"
+  | "STAR_STAR"
+  | "PLUS_PLUS"
+  | "MINUS_MINUS"
+  | "AMP_AMP"
+  | "PIPE_PIPE"
+  | "LSHIFT"
+  | "RSHIFT"
+  | "EQ"
+  | "NEQ"
+  | "LTE"
+  | "GTE"
+  | "PLUS"
+  | "MINUS"
+  | "STAR"
+  | "SLASH"
+  | "PERCENT"
+  | "CARET"
+  | "LT"
+  | "GT"
+  | "EQUALS"
+  | "AT"
+  | "HASH"
+  | "LPAREN"
+  | "RPAREN"
+  | "LBRACE"
+  | "RBRACE"
+  | "LBRACKET"
+  | "RBRACKET"
+  | "COMMA"
+  | "COLON"
+  | "SEMICOLON"
+  | "NEWLINE"
+  | "STRING"
+  | "INT"
+  | "FLOAT"
+  | "IDENTIFIER"
+  | "IMPORT_STMT"
+  | "PUT_TEMPLATE"
+  | "GET_TEMPLATE";
+
+export type RawTemplatePart =
+  | { kind: "text"; value: string }
+  | { kind: "expr"; raw: string; line: number };
+
+export interface Token {
+  type: TokenType;
+  value: string | number | boolean;
+  raw?: string;
+  line: number;
+  spaceBefore?: boolean;
+  target?: string;
+  parts?: RawTemplatePart[];
+}
+
+export type RuntimeValue =
+  | { type: "int"; value: number; displayValue: string }
+  | { type: "float"; value: number; displayValue: string }
+  | { type: "str"; value: string; displayValue: string }
+  | { type: "bool"; value: boolean; displayValue: string }
+  | { type: "list"; value: RuntimeValue[]; displayValue: string };
+
+export interface VariableCell {
+  name: string;
+  address: number;
+  type: RuntimeValue["type"];
+  value: number | string | boolean | RuntimeValue[];
+  displayValue: string;
+}
+
+export interface Scope {
+  vars: Map<string, VariableCell>;
+  parent: Scope | null;
+}
+
+export interface VariableSnapshot {
+  name: string;
+  address: number;
+  type: RuntimeValue["type"];
+  value: number | string | boolean;
+  displayValue: string;
+}
+
+export interface FunctionSnapshot {
+  name: string;
+  params: string[];
+  line: number;
+}
+
+export interface StepInfo {
+  line: number;
+  variables: VariableSnapshot[];
+  functions: FunctionSnapshot[];
+}
+
+export interface InputRequest {
+  beforeText: string;
+  afterText: string;
+  varName: string;
+}
+
+export interface ImportRequest {
+  target: string;
+  isUrl: boolean;
+  key: string;
+}
+
+export interface RunOptions {
+  onOutput?: (text: string) => void;
+  onInput?: (req: InputRequest) => Promise<string>;
+  onStep?: ((info: StepInfo) => Promise<void>) | null;
+  onLoadImport?: ((req: ImportRequest) => Promise<string>) | null;
+  onConfirmImportUrl?: ((url: string) => Promise<boolean>) | null;
+  shouldStop?: () => boolean;
+  yieldToUI?: boolean;
+}
+
+export interface EvaluateResult {
+  variables: VariableSnapshot[];
+  functions: FunctionSnapshot[];
+  output: string[];
+}
+
+export interface RunResult {
+  ok: boolean;
+  stopped: boolean;
+  variables: VariableSnapshot[];
+  functions: FunctionSnapshot[];
+  output: string[];
+  error: ErrorInfo | null;
+  statementCount: number;
+}
+
+export type CompiledPutPart =
+  | { kind: "text"; value: string }
+  | { kind: "expr"; node: ExprNode };
+
+export interface ComprehensionBinding {
+  varName: string;
+  iterNode: ExprNode;
+}
+
+export type NumberPropOp =
+  | "is even"
+  | "is not even"
+  | "is odd"
+  | "is not odd"
+  | "is prime"
+  | "is not prime";
+
+export type ExprNode =
+  | { type: "LITERAL"; dataType: "int" | "float"; value: number; raw: string; line: number }
+  | { type: "LITERAL"; dataType: "str"; value: string; raw: string; line: number }
+  | { type: "LITERAL"; dataType: "bool"; value: boolean; raw: string; line: number }
+  | { type: "LIST_LITERAL"; items: ExprNode[]; line: number }
+  | { type: "INDEX"; target: ExprNode; index: ExprNode; line: number }
+  | { type: "SLICE"; target: ExprNode; start: ExprNode | null; end: ExprNode | null; step: ExprNode | null; line: number }
+  | { type: "GET"; beforeText: string; afterText: string; varName: string; line: number }
+  | { type: "ADDR_OF"; name: string; line: number }
+  | { type: "DEREF"; operand: ExprNode; line: number }
+  | { type: "VAR_REF"; name: string; line: number }
+  | { type: "ERROR_REF"; line: number }
+  | { type: "UNARY_NEG"; operand: ExprNode; line: number }
+  | { type: "UNARY_POS"; operand: ExprNode; line: number }
+  | { type: "UNARY_NOT"; operand: ExprNode; line: number }
+  | { type: "LOGIC_OP"; op: string; left: ExprNode; right: ExprNode; line: number }
+  | { type: "BITWISE_OP"; op: string; left: ExprNode; right: ExprNode; line: number }
+  | { type: "SHIFT_OP"; op: string; left: ExprNode; right: ExprNode; line: number }
+  | { type: "BINARY_OP"; op: string; left: ExprNode; right: ExprNode; line: number }
+  | { type: "COMPARE"; op: string; left: ExprNode; right: ExprNode; line: number }
+  | { type: "COMPARE_CHAIN"; ops: string[]; operands: ExprNode[]; line: number }
+  | { type: "NUMBER_PROP"; op: NumberPropOp; operand: ExprNode; line: number }
+  | { type: "BETWEEN"; value: ExprNode; lo: ExprNode; hi: ExprNode; line: number }
+  | { type: "FIRST_OF"; target: ExprNode; line: number }
+  | { type: "LAST_OF"; target: ExprNode; line: number }
+  | { type: "EMPTY_CHECK"; target: ExprNode; line: number }
+  | { type: "FIND_IN"; needle: ExprNode; target: ExprNode; line: number }
+  | { type: "FIND_ALL_IN"; needle: ExprNode; target: ExprNode; line: number }
+  | { type: "COUNT_IN"; needle: ExprNode; target: ExprNode; line: number }
+  | { type: "REPLACE_ALL_STR"; oldNode: ExprNode; newNode: ExprNode; target: ExprNode; line: number }
+  | { type: "SLICE_KW"; target: ExprNode; start: ExprNode | null; end: ExprNode | null; step: ExprNode | null; line: number }
+  | { type: "TAKE_KW"; side: "first" | "last"; countNode: ExprNode; target: ExprNode; line: number }
+  | { type: "SKIP_FIRST_KW"; countNode: ExprNode; target: ExprNode; line: number }
+  | { type: "COMPREHENSION"; bindings: ComprehensionBinding[]; whereNode: ExprNode | null; giveNode: ExprNode | null; line: number }
+  | { type: "ANY_WHERE"; varName: string; iterNode: ExprNode; condNode: ExprNode; line: number }
+  | { type: "ALL_WHERE"; varName: string; iterNode: ExprNode; condNode: ExprNode; line: number }
+  | { type: "FLATTEN"; target: ExprNode; line: number }
+  | { type: "TRANSPOSE"; target: ExprNode; line: number }
+  | { type: "COLUMN_OF"; colNode: ExprNode; target: ExprNode; line: number }
+  | { type: "UNIQUE"; target: ExprNode; line: number }
+  | { type: "JOIN_WITH"; target: ExprNode; sepNode: ExprNode; line: number }
+  | { type: "SPLIT_BY"; target: ExprNode; sepNode: ExprNode; line: number }
+  | { type: "ZIP_AND"; left: ExprNode; right: ExprNode; line: number }
+  | { type: "GCD_OF"; a: ExprNode; b: ExprNode; line: number }
+  | { type: "FACTORIAL_OF"; n: ExprNode; line: number }
+  | { type: "DIGITS_OF"; n: ExprNode; line: number }
+  | { type: "CALL"; name: string; args: ExprNode[]; line: number };
+
+export type MutationTargetNode = Extract<ExprNode, { type: "VAR_REF" | "INDEX" }>;
+
+export interface IfBranch {
+  condition: ExprNode;
+  body: StmtNode[];
+  line: number;
+}
+
+export interface FuncDefNode {
+  type: "FUNC_DEF";
+  name: string;
+  params: string[];
+  body: StmtNode[];
+  line: number;
+}
+
+export type StmtNode =
+  | { type: "IMPORT"; target: string; line: number }
+  | { type: "ASSIGNMENT"; name: string; valueNode: ExprNode; line: number }
+  | { type: "MULTI_ASSIGN"; targets: string[]; valueNodes: ExprNode[]; line: number }
+  | { type: "COMPOUND_ASSIGN"; name: string; op: string; rawOp: string; valueNode: ExprNode; line: number }
+  | { type: "INDEX_ASSIGN"; target: ExprNode; indexNode: ExprNode; valueNode: ExprNode; line: number }
+  | { type: "INDEX_COMPOUND_ASSIGN"; target: ExprNode; indexNode: ExprNode; op: string; rawOp: string; valueNode: ExprNode; line: number }
+  | { type: "DEREF_ASSIGN"; addrNode: ExprNode; valueNode: ExprNode; line: number }
+  | { type: "DEREF_COMPOUND_ASSIGN"; addrNode: ExprNode; op: string; rawOp: string; valueNode: ExprNode; line: number }
+  | { type: "PUT"; parts: CompiledPutPart[]; line: number }
+  | { type: "GET"; beforeText: string; afterText: string; varName: string; line: number }
+  | { type: "CALL_STMT"; call: Extract<ExprNode, { type: "CALL" }>; line: number }
+  | { type: "INPUT_UNTIL"; stmt: StmtNode; condition: ExprNode; line: number }
+  | { type: "TRY_FAIL"; tryBody: StmtNode[]; failBody: StmtNode[]; line: number }
+  | { type: "DELETE_VARS"; names: string[]; line: number }
+  | { type: "ADD_TO"; valueNode: ExprNode; countNode: ExprNode | null; target: MutationTargetNode; indexNode: ExprNode | null; line: number }
+  | { type: "REMOVE_FROM"; mode: "first" | "all" | "at"; valueNode: ExprNode | null; indexNode: ExprNode | null; target: MutationTargetNode; line: number }
+  | { type: "REPLACE_AT"; indexNode: ExprNode; target: MutationTargetNode; valueNode: ExprNode; line: number }
+  | { type: "REPLACE_ALL_STMT"; oldNode: ExprNode; newNode: ExprNode; target: MutationTargetNode; line: number }
+  | { type: "SWAP_IN_LIST"; iNode: ExprNode; jNode: ExprNode; target: MutationTargetNode; line: number }
+  | { type: "SWAP_VARS"; aName: string; bName: string; line: number }
+  | { type: "CLEAR_TARGET"; target: MutationTargetNode; line: number }
+  | { type: "INC_DEC"; name: string; op: "++" | "--"; line: number }
+  | FuncDefNode
+  | { type: "RETURN"; valueNode: ExprNode; line: number }
+  | { type: "STOP"; line: number }
+  | { type: "SKIP"; line: number }
+  | { type: "IF"; branches: IfBranch[]; elseBody: StmtNode[] | null; line: number }
+  | { type: "WHILE"; condition: ExprNode; body: StmtNode[]; line: number }
+  | { type: "FOR_EACH"; varName: string; iterExpr: ExprNode; body: StmtNode[]; line: number }
+  | { type: "FOR"; counters: string[]; startExpr: ExprNode; endExpr: ExprNode; body: StmtNode[]; line: number };
+
+export type FlowSignal =
+  | { kind: "return"; value: RuntimeValue }
+  | { kind: "stop" }
+  | { kind: "skip" };

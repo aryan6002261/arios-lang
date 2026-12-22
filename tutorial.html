@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Step-by-step beginner tutorial covering every feature of the Arios (.ars) browser programming language."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Arios (.ars) — Beginner Tutorial</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body class="bg-body-tertiary">
+    <!-- Top Bar (same style as index.html) -->
+    <header class="bg-white border-bottom shadow-sm">
+      <div class="container py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div>
+          <h1 class="h4 mb-0 fw-bold">
+            Arios Tutorial <span class="badge text-bg-success align-middle fs-6">25 Lessons</span>
+          </h1>
+          <p class="text-body-secondary small mb-0">
+            Short beginner lessons covering every Arios (<code>.ars</code>) feature, in order.
+          </p>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <a href="index.html" class="btn btn-primary btn-sm px-3">Back to Editor</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container py-4">
+      <!-- Intro & Safety Note -->
+      <div class="alert alert-info small mb-4">
+        Click <strong>Try it</strong> on any lesson to load its example into the main editor. If you already have saved code, the editor will ask before replacing it and will never auto-run code.
+      </div>
+
+      <!-- Jump-to Lesson Contents -->
+      <section class="card shadow-sm mb-4">
+        <div class="card-header bg-white py-2 fw-semibold">Lessons in Order</div>
+        <div class="card-body">
+          <div id="toc-list" class="d-flex flex-wrap gap-2"></div>
+        </div>
+      </section>
+
+      <!-- Rendered Lesson Cards -->
+      <div id="lessons-container" class="d-flex flex-column gap-3"></div>
+
+      <div class="text-center py-4">
+        <a href="index.html" class="btn btn-outline-primary">Open Arios Editor</a>
+      </div>
+    </main>
+
+    <script type="module" src="/src/ui/tutorial.ts"></script>
+  </body>
+</html>

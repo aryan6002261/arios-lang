@@ -1,58 +1,69 @@
-<div align="center">
-  <a href="https://metacall.io" target="_blank"><img src="https://raw.githubusercontent.com/metacall/core/develop/deploy/images/logo.png" alt="METACALL" style="max-width:100%; margin: 0 auto;" width="80" height="80"></a>
-  <h1><b>MetaCall Polyglot Runtime</b></h1>
-  <a href="https://metacall.io">MetaCall.io</a> |
-  <a href="#install">Install</a> |
-  <a href="https://github.com/metacall/core/blob/develop/docs/README.md">Docs</a>
-</div>
-<div id="badges" align="center">
-  <a href="https://t.me/joinchat/BMSVbBatp0Vi4s5l4VgUgg" alt="Discord">
-    <img src="https://img.shields.io/static/v1?label=metacall&message=join&color=blue&logo=telegram&style=flat" /></a>
+# Arios (.ars)
 
-  <a href="https://discord.gg/upwP4mwJWa" alt="Discord">
-    <img src="https://img.shields.io/discord/781987805974757426?label=discord&style=flat" /></a>
+A friendly, English-like browser programming language built with **TypeScript** (strict mode, zero `any`), **Vite**, and **Bootstrap 5** (bundled from npm — no CDN links, no backend, no `eval()` or `Function()`).
 
-  <a href="https://matrix.to/#/#metacall:matrix.org" alt="Matrix">
-    <img src="https://img.shields.io/matrix/metacall:matrix.org?label=matrix&style=flat" /></a>
+## Project Structure
 
-  <a href="https://twitter.com/metacallio" alt="Twitter">
-    <img src="https://img.shields.io/twitter/follow/metacallio?label=MetaCall" /></a>
+- `index.html` — Main playground (Editor, Output, Messages & Errors, Variables & Addresses, clickable Keywords modal, Reference sections)
+- `tutorial.html` — Beginner tutorial (25 ordered lessons with **Try it** links)
+- `404.html` — Custom 404 page
+- `src/interpreter/` — Split interpreter engine (`types.ts`, `errors.ts`, `keywords.ts`, `builtins.ts`, `lexer.ts`, `parser.ts`, `evaluator.ts`, `index.ts`)
+- `src/worker.ts` — Web Worker runner keeping the UI responsive and the **Stop** button working
+- `src/ui/` — UI code (`app.ts`, `tutorial.ts`, `highlight.ts`, `compression.ts`, `examples.ts`, `keywordDocs.ts`, `tutorialData.ts`)
+- `public/libraries/` — Local `.ars` libraries loaded via `import <name>` (includes `template.ars`)
+- `public/favicon.svg` — Site favicon
+- `tests/` — Vitest automated test suite
+- `vercel.json` — Vercel static Vite deployment config
 
-  <a href="https://medium.com/@metacall/call-functions-methods-or-procedures-between-programming-languages-with-metacall-58cfece35d7" target="_blank"><img src="https://raw.githubusercontent.com/metacall/core/develop/deploy/images/overview.png" alt="M E T A C A L L" style="max-width:100%; margin: 0 auto;" width="350" height="auto"></a>
-</div>
+## Local Development
 
-**MetaCall** allows calling functions, methods or procedures between multiple programming languages.
+Install dependencies:
 
-`sum.py`
-``` python
-def sum(a, b):
-  return a + b
+```bash
+npm install
 ```
 
-`main.js`
-``` javascript
-const { sum } = require('./sum.py');
+Start the development server:
 
-sum(3, 4); // 7
+```bash
+npm run dev
 ```
 
-`shell`
-``` sh
-metacall main.js
+Type-check strict TypeScript:
+
+```bash
+npm run typecheck
 ```
 
-**MetaCall** is an extensible, embeddable, and interoperable cross-platform polyglot runtime. It supports NodeJS, Vanilla JavaScript, TypeScript, Python, Ruby, C#, Java, WASM, Go, C, C++, Rust, D, Cobol [and more](https://github.com/metacall/core/blob/develop/docs/README.md#2-language-support).
+Run tests:
 
-## Install
-
-The easiest way to install **MetaCall** is the following:
-
-``` sh
-curl -sL https://raw.githubusercontent.com/metacall/install/master/install.sh | sh
+```bash
+npm test
 ```
 
-For more information about other install methodologies and platforms or Docker, check the [install documentation](https://github.com/metacall/core/blob/develop/docs/README.md#41-installation).
+Build for production (outputs `dist/`):
 
-## Examples
+```bash
+npm run build
+```
 
-You can find a complete [list of examples in the documentation](https://github.com/metacall/core/blob/develop/docs/README.md#43-examples). If you are interested in submitting new examples, please [contact us in our chats](#badges).
+Preview the production build locally:
+
+```bash
+npm run preview
+```
+
+## Deploying to Vercel
+
+This project builds purely static files into `dist/` — no server code or API routes are needed.
+
+1. Push this repository to **GitHub**.
+2. Go to [vercel.com](https://vercel.com), sign in, and click **Add New → Project**.
+3. Import your GitHub repository.
+4. Vercel reads `vercel.json` automatically:
+   - **Framework Preset:** `Vite`
+   - **Build Command:** `npm run build`
+   - **Output Directory:** `dist`
+5. Click **Deploy**.
+
+> **Note on remote imports:** `import <https://.../file.ars>` asks the user for confirmation and fetches directly from the browser. The remote server must allow cross-origin (CORS) requests (`Access-Control-Allow-Origin`).

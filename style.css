@@ -1,0 +1,308 @@
+/* style.css — Arios (.ars) Layout, Syntax Highlighting, Line Bands & Output */
+
+.example-select {
+  min-width: 240px;
+}
+
+.file-name-input {
+  width: 145px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.82rem;
+}
+
+.ref-ver-col {
+  width: 96px;
+}
+
+/* Large editor container with line-number gutter, line highlight band & syntax overlay */
+.editor-wrapper {
+  display: flex;
+  min-height: 430px;
+  max-height: 600px;
+  background-color: #0f172a;
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.92rem;
+  line-height: 1.6;
+  overflow: hidden;
+}
+
+.line-numbers {
+  flex: 0 0 46px;
+  padding: 14px 10px 14px 6px;
+  text-align: right;
+  color: #64748b;
+  background-color: #1e293b;
+  border-right: 1px solid #334155;
+  user-select: none;
+  overflow: hidden;
+  white-space: pre;
+}
+
+.line-num {
+  display: block;
+  padding-right: 2px;
+}
+
+.line-num.is-error {
+  color: #fecaca;
+  background-color: #991b1b;
+  border-radius: 3px;
+  padding-right: 4px;
+  font-weight: 700;
+}
+
+.line-num.is-step {
+  color: #dbeafe;
+  background-color: #1d4ed8;
+  border-radius: 3px;
+  padding-right: 4px;
+  font-weight: 700;
+}
+
+.editor-stack {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.line-highlight-layer,
+.highlight-layer,
+.code-editor {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 14px 16px;
+  border: 0;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  white-space: pre;
+  overflow: auto;
+  tab-size: 4;
+  letter-spacing: 0;
+}
+
+.line-highlight-layer {
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.line-band {
+  height: 1.6em;
+  width: 100%;
+  min-width: max-content;
+}
+
+.line-band.is-error {
+  background-color: rgba(239, 68, 68, 0.22);
+}
+
+.line-band.is-step {
+  background-color: rgba(59, 130, 246, 0.26);
+}
+
+.highlight-layer {
+  pointer-events: none;
+  color: #e2e8f0;
+  background: transparent;
+}
+
+.code-editor {
+  background: transparent;
+  color: transparent;
+  caret-color: #f8fafc;
+  outline: none;
+  resize: none;
+}
+
+.code-editor::selection {
+  background-color: rgba(59, 130, 246, 0.35);
+}
+
+.code-editor::placeholder {
+  color: #64748b;
+}
+
+.code-editor:focus {
+  box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.55);
+}
+
+/* Step debugger bar */
+.step-bar {
+  background-color: #eff6ff;
+  color: #1e3a8a;
+}
+
+/* Syntax Highlight Colors */
+.tok-kw {
+  color: #c084fc;
+  font-weight: 600;
+}
+
+.tok-fn {
+  color: #60a5fa;
+}
+
+.tok-num {
+  color: #fbbf24;
+}
+
+.tok-str {
+  color: #4ade80;
+}
+
+.tok-var {
+  color: #e2e8f0;
+}
+
+.tok-comment {
+  color: #64748b;
+  font-style: italic;
+}
+
+.tok-op {
+  color: #f472b6;
+}
+
+/* Output Panel (matches editor height side by side) */
+.output-panel {
+  min-height: 430px;
+  max-height: 600px;
+  overflow-y: auto;
+  background-color: #0f172a;
+  color: #f1f5f9;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  border-bottom-left-radius: 0.375rem;
+  border-bottom-right-radius: 0.375rem;
+}
+
+.output-line {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.output-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.inline-prompt-input {
+  min-width: 90px;
+  max-width: 220px;
+  padding: 1px 6px;
+  border: 1px solid #38bdf8;
+  border-radius: 4px;
+  background-color: #1e293b;
+  color: #f8fafc;
+  font-family: inherit;
+  font-size: inherit;
+  outline: none;
+}
+
+.inline-prompt-input:focus {
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+}
+
+.inline-prompt-btn {
+  padding: 1px 8px;
+  font-size: 0.78rem;
+}
+
+.output-echo {
+  color: #38bdf8;
+  font-weight: 600;
+}
+
+.output-stopped {
+  color: #fbbf24;
+  font-style: italic;
+}
+
+.error-snippet {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  background-color: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  padding: 8px 10px;
+  color: #7f1d1d;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.var-name,
+.var-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.9rem;
+}
+
+.var-value {
+  word-break: break-word;
+}
+
+.type-int {
+  background-color: #dbeafe;
+  color: #1e40af;
+}
+
+.type-float {
+  background-color: #e0e7ff;
+  color: #3730a3;
+}
+
+.type-str {
+  background-color: #dcfce7;
+  color: #166534;
+}
+
+.type-bool {
+  background-color: #fef3c7;
+  color: #92400e;
+}
+
+.type-list {
+  background-color: #f3e8ff;
+  color: #6b21a8;
+}
+
+@media (max-width: 991.98px) {
+  .editor-wrapper,
+  .output-panel {
+    min-height: 260px;
+    max-height: 380px;
+  }
+}
+
+.lesson-code {
+  background-color: #0f172a;
+  color: #e2e8f0;
+  border-radius: 6px;
+  padding: 12px 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+
+.keyword-btn {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.82rem;
+}
+
+.keyword-result {
+  background-color: #f8fafc;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+}

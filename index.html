@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Arios (.ars) is a friendly, English-like programming language that runs in your browser inside a Web Worker with no backend and no eval()."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Arios (.ars) — Browser Language Playground</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body class="bg-body-tertiary">
+    <!-- Top Bar -->
+    <header class="bg-white border-bottom shadow-sm">
+      <div class="container py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div>
+          <h1 class="h4 mb-0 fw-bold">
+            Arios <span class="badge text-bg-primary align-middle fs-6">.ars</span>
+          </h1>
+          <p class="text-body-secondary small mb-0">
+            A friendly browser programming language running in a Web Worker (no backend, no <code>eval()</code>).
+          </p>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <label for="example-select" class="small text-body-secondary text-nowrap mb-0">
+            Examples:
+          </label>
+          <select id="example-select" class="form-select form-select-sm example-select">
+            <optgroup label="Working Examples (Arios v9)">
+              <option value="englishListsDemo">English-like list &amp; string keywords</option>
+              <option value="slicingCompDemo">Slicing keywords &amp; comprehensions</option>
+              <option value="problemSolvingDemo">Problem-solving keywords</option>
+              <option value="escapesDemo">Escape characters (\n, \t, \[, \;, \&lt;--)</option>
+              <option value="multiAssignDemo">Multiple assignment &amp; swap</option>
+              <option value="untilDemo">Input loop with until</option>
+              <option value="tryFailDemo">Error handling: try / fail if error do</option>
+              <option value="listsDemo">Lists, slicing, in &amp; mutating ops</option>
+              <option value="stringsDemo">Strings: index, slice, +, *, in</option>
+              <option value="identityDemo">== vs is, sharing vs a[:]</option>
+              <option value="randomDemo">range, randint &amp; random</option>
+              <option value="repeatLoopDemo">Loops: for 1 to 6 &amp; for each ...</option>
+              <option value="addressDemo">Addresses (#value / @address)</option>
+              <option value="outputDemo">Output: put &amp; print(...)</option>
+              <option value="inputDemo">Input: get &amp; input(...)</option>
+              <option value="loopsV6">Named for loops &amp; stop/skip</option>
+              <option value="builtinsDemo">Built-ins: int, float, str, bool, min, max, abs, print</option>
+              <option value="shiftsAndShortcuts">Bit shifts &amp; shortcuts</option>
+              <option value="commentsV6">Multiline &lt;-- comments --&gt;</option>
+              <option value="logicBitwise">Word logic &amp; bitwise</option>
+              <option value="ifBlocks">if / else if / else</option>
+              <option value="ifInFunc">Functions with if &amp; return</option>
+              <option value="math">Math &amp; precedence</option>
+              <option value="funcOneline">One-line functions</option>
+              <option value="funcMultiline">Multiline functions &amp; scope</option>
+              <option value="basics">Basics (values &amp; copy)</option>
+              <option value="importTemplateDemo">Import: libraries/template.ars</option>
+            </optgroup>
+            <optgroup label="Failing Examples (Error Demos)">
+              <option value="errZeroIndex">Fail: 0 index (counting starts at 1)</option>
+              <option value="errTransposeDiff">Fail: transpose mismatched rows</option>
+              <option value="errRemovedFn">Fail: removed function index()</option>
+              <option value="errUnknownEscape">Fail: unknown escape sequence</option>
+              <option value="errMultiMismatch">Fail: multiple assignment mismatch</option>
+              <option value="errFailNoTry">Fail: 'fail' without 'try'</option>
+              <option value="errOldFailSyntax">Fail: removed fail (msg) syntax</option>
+              <option value="errErrorOutsideFail">Fail: 'error' outside fail block</option>
+              <option value="errEndless">Demo: Endless loop (click Stop!)</option>
+              <option value="errStrAssign">Fail: changing string by index</option>
+              <option value="errSliceZero">Fail: slice step cannot be zero</option>
+              <option value="errAvgEmpty">Fail: avg() on empty list</option>
+              <option value="errRandArgs">Fail: randint(10, 5)</option>
+              <option value="errMissingImport">Fail: missing library import</option>
+              <option value="errBadConvert">Fail: invalid int() conversion</option>
+              <option value="errSwapNonVar">Fail: swap with non-variable</option>
+              <option value="errInvalidAddr">Fail: invalid memory address</option>
+              <option value="errAddrNonVar">Fail: # on non-variable</option>
+              <option value="errNegShift">Fail: negative bit shift</option>
+              <option value="errUnclosedComment">Fail: unclosed &lt;-- comment</option>
+              <option value="errBadName">Fail: non-camelCase name</option>
+              <option value="errMissingDo">Fail: missing 'do' in loop</option>
+              <option value="errMissingThen">Fail: missing 'then' in if</option>
+              <option value="errAssignInCond">Fail: '=' instead of '=='</option>
+              <option value="errDivZero">Fail: divide by zero</option>
+              <option value="errRecursion">Fail: infinite recursion</option>
+              <option value="errUndefined">Fail: unknown variable</option>
+            </optgroup>
+          </select>
+
+          <a href="tutorial.html" class="btn btn-outline-success btn-sm">
+            Tutorial
+          </a>
+          <button id="share-btn" type="button" class="btn btn-outline-primary btn-sm">
+            Share
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="container py-4">
+      <!-- Shared-link safety notice (shown only when opened with #code=...) -->
+      <div id="shared-notice" class="alert alert-info alert-dismissible fade show d-none small mb-3" role="alert">
+        <strong>Shared code loaded.</strong> For your safety, shared links never run automatically. Review the code before clicking <strong>Run</strong>.
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+      </div>
+
+      <!-- Opened-file / Tutorial notice (shown only when a file or tutorial example loads) -->
+      <div id="file-notice" class="alert alert-secondary alert-dismissible fade show d-none small mb-3" role="alert">
+        <span id="file-notice-text"></span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+      </div>
+
+      <!-- TOP ROW: Large Editor & Output Side by Side (stacked on phones) -->
+      <div class="row g-4 mb-4">
+        <div class="col-12 col-lg-6">
+          <section class="card shadow-sm h-100">
+            <div class="card-header bg-white d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <label for="code-editor" class="fw-semibold mb-0">Editor</label>
+                <input
+                  id="file-name-input"
+                  type="text"
+                  class="form-control form-control-sm file-name-input"
+                  value="program.ars"
+                  aria-label="File name"
+                  title="Editable .ars file name for Download"
+                />
+                <span id="autosave-status" class="badge text-bg-light border fw-normal">Auto-saved</span>
+              </div>
+              <div class="d-flex flex-wrap gap-2">
+                <button id="open-btn" type="button" class="btn btn-outline-secondary btn-sm px-2">Open</button>
+                <input id="open-file-input" type="file" accept=".ars,text/plain" class="d-none" />
+                <button id="download-btn" type="button" class="btn btn-outline-primary btn-sm px-2">Download</button>
+                <button id="run-btn" type="button" class="btn btn-primary btn-sm px-3">Run</button>
+                <button id="step-btn" type="button" class="btn btn-outline-success btn-sm px-3">Step</button>
+                <button id="stop-btn" type="button" class="btn btn-danger btn-sm px-3" disabled>Stop</button>
+                <button id="clear-btn" type="button" class="btn btn-outline-secondary btn-sm px-3">Clear</button>
+              </div>
+            </div>
+
+            <!-- Step-by-step control bar (shown while stepping) -->
+            <div id="step-bar" class="step-bar d-none px-3 py-2 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+              <div>
+                <strong>Step Mode</strong> &mdash; paused before <span id="step-line-label" class="badge text-bg-primary">Line 1</span>
+              </div>
+              <div class="d-flex gap-2">
+                <button id="step-next-btn" type="button" class="btn btn-success btn-sm py-0 px-2">Next Step</button>
+                <button id="step-continue-btn" type="button" class="btn btn-outline-primary btn-sm py-0 px-2">Run to End</button>
+              </div>
+            </div>
+
+            <div class="card-body p-0">
+              <div class="editor-wrapper">
+                <div id="line-numbers" class="line-numbers" aria-hidden="true">1</div>
+                <div class="editor-stack">
+                  <div id="line-highlight-layer" class="line-highlight-layer" aria-hidden="true"></div>
+                  <pre id="highlight-layer" class="highlight-layer" aria-hidden="true"></pre>
+                  <textarea
+                    id="code-editor"
+                    class="code-editor"
+                    spellcheck="false"
+                    autocapitalize="off"
+                    autocomplete="off"
+                    autocorrect="off"
+                    placeholder="nums = [3, 1, 2]&#10;sort(nums)&#10;put [nums]"
+                  ></textarea>
+                </div>
+              </div>
+            </div>
+
+            <div class="card-footer bg-body-tertiary small text-body-secondary">
+              <strong>Ctrl+Enter</strong> to run &middot;
+              <code>&lt;-- comments --&gt;</code> &middot;
+              <code>;</code> separates statements &middot;
+              <code>#var</code> / <code>@addr</code> &middot;
+              <code>put</code> / <code>get</code>
+            </div>
+          </section>
+        </div>
+
+        <div class="col-12 col-lg-6">
+          <section class="card shadow-sm h-100 d-flex flex-column">
+            <div class="card-header bg-white py-2 d-flex align-items-center justify-content-between">
+              <span class="fw-semibold">Output</span>
+              <span id="runner-badge" class="badge text-bg-light border fw-normal">Idle</span>
+            </div>
+            <div class="card-body output-panel flex-grow-1" id="output-area" aria-live="polite">
+              <p class="text-body-secondary small mb-0">Program output and input prompts appear here.</p>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- BELOW: Messages & Errors + Variables Table + Reference Sections -->
+      <div class="d-flex flex-column gap-4">
+        <section class="card shadow-sm">
+          <div class="card-header bg-white py-2 fw-semibold">Messages &amp; Errors</div>
+          <div class="card-body">
+            <div id="error-area" role="status" aria-live="polite">
+              <p class="text-body-secondary small mb-0">Click <strong>Run</strong> or <strong>Step</strong> to execute your Arios code.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="card shadow-sm">
+          <div class="card-header bg-white py-2 d-flex align-items-center justify-content-between">
+            <span class="fw-semibold">Variables &amp; Addresses</span>
+            <span id="var-count" class="badge text-bg-light border">0</span>
+          </div>
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                  <tr>
+                    <th scope="col" class="ps-3">Address</th>
+                    <th scope="col">Name</th>
+                    <th scope="col">Value</th>
+                    <th scope="col" class="pe-3 text-end">Type</th>
+                  </tr>
+                </thead>
+                <tbody id="variables-body">
+                  <tr>
+                    <td colspan="4" class="text-center text-body-secondary small py-4">
+                      No variables yet. Run or step through a program to inspect them here.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div id="functions-footer" class="card-footer bg-body-tertiary small text-body-secondary d-none">
+            <strong>Functions:</strong> <span id="functions-list"></span>
+          </div>
+        </section>
+
+        <!-- 1. Version History -->
+        <section class="card shadow-sm" id="sec-history">
+          <div class="card-header bg-white py-2 fw-semibold">1. Version History</div>
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-sm align-middle mb-0 small">
+                <thead class="table-light">
+                  <tr>
+                    <th scope="col" class="ps-3 ref-ver-col">Version</th>
+                    <th scope="col" class="pe-3">Features Added</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v1</span></td>
+                    <td class="pe-3">Variables, ints, floats, strings, <code>True</code>/<code>False</code>, copy, and line-numbered errors.</td>
+                  </tr>
+                  <tr>
+                    <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v2</span></td>
+                    <td class="pe-3">Math (<code>+ - * / ()</code>), one-line &amp; multiline brace functions with <code>return</code>, local scope, divide-by-zero &amp; recursion guards.</td>
+                  </tr>
+                  <tr>
+                    <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v3</span></td>
+                    <td class="pe-3"><code>% // **</code>, comparisons (<code>== != &lt; &lt;= &gt; &gt;= is is not</code>), word logic (<code>and or not</code>), and <code>if / else if / else</code> with <code>then</code>.</td>
+                  </tr>
+                  <tr>
+                    <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v4</span></td>
+                    <td class="pe-3">Loops with <code>do</code>, <code>a++</code>/<code>a--</code>, unary <code>+a</code>/<code>-a</code>, <code>xor nand nor xnor</code>, bitwise <code>&amp;&amp; || ^</code>, integer booleans via <code>BOOL_MODE</code>, reference sections.</td>
+                  </tr>
+                  <tr>
+                    <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v5</span></td>
+                    <td class="pe-3">Bit shifts (<code>&lt;&lt; &gt;&gt;</code>), 12 shortcut assignments, loop control, simulated memory addresses, standalone calls, strict <code>camelCase</code> names.</td>
+                  </tr>
+                  <tr>
+                    <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v6</span></td>
+                    <td class="pe-3"><code>for i from 0 to 5 do ...</code> (multi-counter), <code>stop</code>/<code>skip</code>, <code>;</code> separator, <code>&lt;-- --&gt;</code> comments, <code>put</code>/<code>print</code>, inline <code>get</code>/<code>input</code>, built-ins (<code>int float str bool min max abs swap</code>), reversed <code>#var</code>/<code>@addr</code>, Web Worker + Stop button, auto-save, syntax highlighting.</td>
+                  </tr>
+                  <tr>
+                    <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v7</span></td>
+                    <td class="pe-3">Renamed to <strong>Arios</strong> (<code>.ars</code>). Added lists (<code>[1, 2, 3]</code>), indexing/negative indexes, mutation, slicing <code>[start:end:step]</code>, string <code>*</code> repeat &amp; indexing, <code>in</code>/<code>not in</code>, <code>is</code>/<code>is not</code> list identity, <code>put [list]</code>, list/random built-ins (<code>len append remove sort reverse sum avg index range randint random</code>), unnamed <code>for 0 to 6 do ...</code>, <code>import &lt;name&gt;</code> / <code>import &lt;https://...&gt;</code> with user confirmation &amp; cycle detection, side-by-side editor/output layout, Share button (never auto-runs), error-line highlight band, and step-by-step debugger.</td>
+                  </tr>
+                  <tr>
+                    <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v8</span></td>
+                    <td class="pe-3">Escape characters (<code>\n \t \\ \" \' \[ \] \; \&lt;--</code>) in quoted strings and <code>put</code>/<code>print</code> text with unknown-escape errors; multiple assignment (<code>a, b = 1, 2</code>, <code>a, b = b, a</code>) evaluating RHS first with count-mismatch errors; <code>until</code> input retry loops (<code>int(get age: [age]) until age &gt; 0</code>); runtime error handling (<code>try { ... } fail (message) { ... }</code>) that never catches syntax errors or Stop and preserves <code>stop</code>/<code>skip</code>/<code>return</code>; Download/Open <code>.ars</code> files with editable filename and unsaved-code confirmation; and a separate beginner <a href="tutorial.html">Tutorial</a> page with &ldquo;Try it&rdquo; links.</td>
+                  </tr>
+                  <tr>
+                    <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v9</span></td>
+                    <td class="pe-3">1-based indexing everywhere (<code>nums[1]</code> first, <code>nums[-1]</code> last, <code>nums[0]</code> errors), inclusive slices/<code>range</code>/loops (countdown when start &gt; end), <code>for 1 to 6 do</code> &amp; <code>for each x in list do</code>; English-like list/string keywords (<code>add</code>, <code>remove</code>, <code>replace</code>, <code>swap</code>, <code>find</code>, <code>count</code>, <code>clear</code>, <code>first of</code>, <code>last of</code>, <code>empty</code>, <code>delete</code>); slicing keywords (<code>slice</code>, <code>take first/last</code>, <code>skip first</code>); comprehensions (<code>each ... where ... give ...</code>); problem-solving keywords (<code>flatten</code>, <code>transpose</code>, <code>column</code>, <code>unique</code>, <code>join</code>, <code>split</code>, <code>zip</code>, <code>any</code>, <code>all</code>, <code>is even/odd/prime</code>, <code>between</code>, <code>gcd of</code>, <code>factorial of</code>, <code>digits of</code>); <code>6 / 3 = 2</code>; <code>print(x)</code> evaluates expressions; <code>int/float/bool(get [a])</code> retries on bad conversion; <code>&lt;--</code> starts comments only at line start or after space; contextual keywords; 200 recursion limit &amp; 10,000 output line limit; compressed share links with length warnings; clickable keyword modal. Removed <code>index()</code>, <code>remove()</code>, <code>swap()</code>.</td>
+                  </tr>
+                  <tr>
+                    <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v10</span></td>
+                    <td class="pe-3">Converted to strict <strong>TypeScript</strong> + <strong>Vite</strong> + bundled <strong>Bootstrap 5</strong> (no CDN links, no <code>any</code>), split into modular interpreter files, added <code>public/libraries/</code>, <code>404.html</code>, favicon, CORS-aware import errors, and Vercel config (<code>vercel.json</code>). Replaced error-handling syntax with <code>try { ... } fail if error do { ... }</code> (also one-line &amp; mixed forms), with reserved word <code>error</code> scoped strictly inside <code>fail</code>; old <code>fail (message)</code> syntax now reports a helpful migration error.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. Rules -->
+        <section class="card shadow-sm" id="sec-rules">
+          <div class="card-header bg-white py-2 fw-semibold">2. Rules &amp; Operator Precedence</div>
+          <div class="card-body small">
+            <ul class="mb-3">
+              <li>Arios files end in <code>.ars</code>. Comments use <code>&lt;-- ... --&gt;</code> and start only at the beginning of a line or after a space (write <code>x &lt; -5</code> with spaces). <code>;</code> separates statements on one line.</li>
+              <li>Names must be <strong>camelCase</strong> (start lowercase, letters/digits only, no underscores). Only core words (<code>put</code>, <code>get</code>, <code>if</code>, <code>then</code>, <code>else</code>, <code>for</code>, <code>while</code>, <code>do</code>, <code>stop</code>, <code>skip</code>, <code>return</code>, <code>try</code>, <code>fail</code>, <code>error</code>, <code>import</code>, <code>delete</code>, <code>and</code>, <code>or</code>, <code>not</code>, <code>in</code>, <code>is</code>) are always reserved; other keywords are contextual so <code>count = 5</code> works.</li>
+              <li><strong>1-Based Indexing &amp; Inclusive Ranges:</strong> <code>nums[1]</code> is first, <code>nums[-1]</code> is last, and <code>nums[0]</code> is an error. Slices (<code>nums[2:4]</code>), <code>range(a, b)</code>, and numeric loops (<code>for i from 1 to 5 do ...</code>) include both ends. Loops count down when start &gt; end. Use <code>for 1 to 6 do ...</code> to repeat 6 times and <code>for each x in nums do ...</code> to iterate lists/strings.</li>
+              <li><strong>Lists &amp; Strings:</strong> Use English-like commands (<code>add</code>, <code>remove</code>, <code>replace</code>, <code>swap</code>, <code>find</code>, <code>count</code>, <code>clear</code>, <code>first of</code>, <code>last of</code>, <code>empty</code>), slicing keywords (<code>slice</code>, <code>take first/last</code>, <code>skip first</code>), comprehensions (<code>each ... where ... give ...</code>), and problem-solving keywords (<code>flatten</code>, <code>transpose</code>, <code>column</code>, <code>unique</code>, <code>join</code>, <code>split</code>, <code>zip</code>, <code>any</code>, <code>all</code>, <code>is even/odd/prime</code>, <code>between</code>, <code>gcd of</code>, <code>factorial of</code>, <code>digits of</code>). <code>b = a</code> shares a list; <code>b = a[:]</code> copies it. <code>==</code> compares values; <code>is</code> checks same type, value, and list object.</li>
+              <li><strong>Math &amp; Booleans:</strong> <code>True</code>/<code>False</code> are <code>1</code>/<code>0</code>. Zero, <code>""</code>, and <code>[]</code> are false in conditions. <code>and</code>/<code>or</code> short-circuit. Exact division gives an integer without <code>.0</code> (<code>6 / 3</code> is <code>2</code>); <code>//</code> is floor division.</li>
+              <li><strong>Output &amp; Input:</strong> Only <code>put</code> treats unquoted words as text (evaluating <code>[expr]</code>). <code>print(x)</code> calculates <code>x</code> and prints its value. <code>int/float/bool(get [a])</code> retries on bad conversion; add <code>until cond</code> to retry until a condition is met.</li>
+              <li><strong>Addresses &amp; Scope:</strong> <code>#var</code> gets the simulated address; <code>@addr</code> reads or writes the value there. Functions cannot reassign outside variables except via addresses (lists passed in are shared). <code>delete a, b</code> removes variables from the current scope and invalidates their addresses.</li>
+              <li><strong>Limits &amp; Imports:</strong> Recursion stops at <strong>200 levels</strong> and output stops at <strong>10,000 lines</strong>. <code>import &lt;name&gt;</code> loads <code>libraries/name.ars</code>; <code>import &lt;https://...&gt;</code> asks before loading a remote <code>.ars</code> file.</li>
+              <li><strong>Escape Characters:</strong> <code>\n</code>, <code>\t</code>, <code>\\</code>, <code>\"</code>, <code>\'</code>, <code>\[</code>, <code>\]</code>, <code>\;</code>, and <code>\&lt;--</code> work in quoted strings and <code>put</code>/<code>get</code> text. <code>\;</code> does not split the line; unknown escapes error with the line number.</li>
+              <li><strong>Multiple Assignment &amp; Errors:</strong> <code>a, b = b, a</code> evaluates the entire right side before assigning. Use <code>try { ... } fail if error do { ... }</code> (or one-line <code>try ... fail if error do ...</code>; mixed forms work too). Braces are only required for multiline blocks. The reserved word <code>error</code> exists only inside <code>fail</code> and holds the error text. Catches runtime errors (including errors inside called functions), never syntax errors or Stop; errors in <code>fail</code> are not caught by the same <code>try</code>; <code>stop</code>, <code>skip</code>, and <code>return</code> still work.</li>
+              <li><strong>Files, Share &amp; Tutorial:</strong> Use <strong>Download</strong> (editable <code>.ars</code> filename), <strong>Open</strong> (asks before replacing unsaved code, never auto-runs), <strong>Share</strong> (compressed links with length warnings), and the <a href="tutorial.html">Tutorial</a>.</li>
+            </ul>
+
+            <h3 class="h6 fw-semibold mb-2">Operator Precedence (Lowest &rarr; Highest)</h3>
+            <div class="table-responsive">
+              <table class="table table-sm table-bordered align-middle mb-0">
+                <thead class="table-light">
+                  <tr>
+                    <th scope="col">Level</th>
+                    <th scope="col">Operators</th>
+                    <th scope="col">Category</th>
+                    <th scope="col">Associativity</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td>1 (lowest)</td><td><code>or</code>, <code>nor</code></td><td>Word logic (returns 1/0; short-circuits)</td><td>Left-to-right</td></tr>
+                  <tr><td>2</td><td><code>xor</code>, <code>xnor</code></td><td>Word logic (returns 1/0)</td><td>Left-to-right</td></tr>
+                  <tr><td>3</td><td><code>and</code>, <code>nand</code></td><td>Word logic (returns 1/0; short-circuits)</td><td>Left-to-right</td></tr>
+                  <tr><td>4</td><td><code>not</code></td><td>Unary word logic (returns 1/0)</td><td>Right-to-left</td></tr>
+                  <tr><td>5</td><td><code>==</code> <code>!=</code> <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code> <code>is</code> <code>is not</code> <code>in</code> <code>not in</code></td><td>Comparison &amp; membership (returns 1/0)</td><td>Left-to-right</td></tr>
+                  <tr><td>6</td><td><code>||</code></td><td>Bitwise OR (integers)</td><td>Left-to-right</td></tr>
+                  <tr><td>7</td><td><code>^</code></td><td>Bitwise XOR (integers)</td><td>Left-to-right</td></tr>
+                  <tr><td>8</td><td><code>&amp;&amp;</code></td><td>Bitwise AND (integers)</td><td>Left-to-right</td></tr>
+                  <tr><td>9</td><td><code>&lt;&lt;</code>, <code>&gt;&gt;</code></td><td>Bit shifts (integers, non-negative count)</td><td>Left-to-right</td></tr>
+                  <tr><td>10</td><td><code>+</code>, <code>-</code></td><td>Add / Subtract / String join</td><td>Left-to-right</td></tr>
+                  <tr><td>11</td><td><code>*</code>, <code>/</code>, <code>//</code>, <code>%</code></td><td>Mul / Div / Floor / Mod / String repeat</td><td>Left-to-right</td></tr>
+                  <tr><td>12</td><td><code>+a</code>, <code>-a</code></td><td>Unary plus / minus</td><td>Right-to-left</td></tr>
+                  <tr><td>13</td><td><code>**</code></td><td>Exponent (right-associative)</td><td>Right-to-left</td></tr>
+                  <tr><td>14</td><td><code>a[i]</code>, <code>a[s:e:t]</code></td><td>Indexing &amp; slicing</td><td>Left-to-right</td></tr>
+                  <tr><td>15 (highest)</td><td><code>#var</code>, <code>@addr</code>, <code>[ ]</code>, <code>( )</code>, literals, vars, calls</td><td>Primary expressions</td><td>&mdash;</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. Keywords (clickable, grouped by category) -->
+        <section class="card shadow-sm" id="sec-keywords">
+          <div class="card-header bg-white py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <span class="fw-semibold">3. Keywords</span>
+            <span class="text-body-secondary small">Click any keyword for syntax, example, and Try it</span>
+          </div>
+          <div class="card-body small">
+            <div id="keywords-grouped" class="d-flex flex-column gap-3"></div>
+          </div>
+        </section>
+
+        <!-- 4. Libraries -->
+        <section class="card shadow-sm" id="sec-libraries">
+          <div class="card-header bg-white py-2 fw-semibold">4. Libraries</div>
+          <div class="card-body small">
+            <p class="mb-1">Load local libraries with <code>import &lt;name&gt;</code> (from the <code>libraries/</code> folder) or remote <code>.ars</code> files with <code>import &lt;https://...&gt;</code> (asks for confirmation first).</p>
+            <div class="text-body-secondary">Empty for now &mdash; includes starter file <code>public/libraries/template.ars</code>.</div>
+          </div>
+        </section>
+
+        <!-- 5. Built-in Functions -->
+        <section class="card shadow-sm" id="sec-builtins">
+          <div class="card-header bg-white py-2 fw-semibold">5. Built-in Functions</div>
+          <div class="card-body small">
+            <div class="row g-3">
+              <div class="col-12 col-md-6">
+                <ul class="mb-0">
+                  <li><code>int(x)</code> &mdash; convert value or <code>get [a]</code> to integer (retries on bad input).</li>
+                  <li><code>float(x)</code> &mdash; convert value or <code>get [a]</code> to float (retries on bad input).</li>
+                  <li><code>str(x)</code> &mdash; convert any value to string.</li>
+                  <li><code>bool(x)</code> &mdash; convert to <code>1</code> / <code>0</code> (retries on bad input).</li>
+                  <li><code>min(...)</code>, <code>max(...)</code> &mdash; smallest / largest number or string.</li>
+                  <li><code>abs(x)</code> &mdash; absolute value of a number.</li>
+                  <li><code>input(prompt)</code> &mdash; inline prompt returning a string.</li>
+                  <li><code>print(...)</code> &mdash; evaluates each argument and prints its value.</li>
+                </ul>
+              </div>
+              <div class="col-12 col-md-6">
+                <ul class="mb-0">
+                  <li><code>len(x)</code> &mdash; length of a list or string.</li>
+                  <li><code>append(list, value)</code> &mdash; adds item to original list.</li>
+                  <li><code>sort(list)</code> &mdash; sorts original list in place.</li>
+                  <li><code>reverse(list)</code> &mdash; reverses original list in place.</li>
+                  <li><code>sum(list)</code> &mdash; sum of numeric items.</li>
+                  <li><code>avg(list)</code> &mdash; average of numeric items.</li>
+                  <li><code>range(a, b)</code> &mdash; inclusive list from <code>a</code> to <code>b</code> (<code>range(n)</code> starts at <code>1</code>).</li>
+                  <li><code>randint(a, b)</code> &mdash; random integer, both ends included.</li>
+                  <li><code>random(a, b)</code> &mdash; random decimal between <code>a</code> and <code>b</code>.</li>
+                </ul>
+              </div>
+            </div>
+            <div class="text-body-secondary mt-2">
+              Note: <code>index()</code>, <code>remove()</code>, and <code>swap()</code> were replaced by keywords: <code>find x in list</code>, <code>remove x from list</code>, and <code>swap a and b</code>.
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Keyword Reference Modal -->
+    <div class="modal fade" id="keyword-modal" tabindex="-1" aria-labelledby="keyword-modal-title" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header py-2">
+            <div class="d-flex align-items-center gap-2">
+              <h2 class="modal-title h5 mb-0 font-monospace" id="keyword-modal-title">keyword</h2>
+              <span class="badge text-bg-light border fw-normal" id="keyword-modal-category"></span>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body small">
+            <p class="mb-2" id="keyword-modal-desc"></p>
+            <div class="mb-2">
+              <div class="text-body-secondary fw-semibold mb-1">Syntax</div>
+              <code id="keyword-modal-syntax" class="d-block bg-body-tertiary border rounded px-2 py-1"></code>
+            </div>
+            <div class="mb-2">
+              <div class="text-body-secondary fw-semibold mb-1">Example</div>
+              <pre class="lesson-code mb-0"><code id="keyword-modal-example"></code></pre>
+            </div>
+            <div>
+              <div class="text-body-secondary fw-semibold mb-1">Result</div>
+              <pre id="keyword-modal-result" class="keyword-result mb-0"></pre>
+            </div>
+          </div>
+          <div class="modal-footer py-2">
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+            <button type="button" class="btn btn-success btn-sm px-3" id="keyword-modal-try-btn">Try it</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/ui/app.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,582 @@
+import { LanguageError } from "./errors.js";
+import type { RuntimeValue } from "./types.js";
+
+// ---------------------------------------------------------------------------
+// CENTRALIZED BOOLEAN BEHAVIOUR (keep in one place!)
+// ---------------------------------------------------------------------------
+export const BOOL_MODE = {
+  asIntegers: true,
+
+  make(rawBool: boolean): RuntimeValue {
+    const b = Boolean(rawBool);
+    if (this.asIntegers) {
+      return { type: "int", value: b ? 1 : 0, displayValue: b ? "1" : "0" };
+    }
+    return { type: "bool", value: b, displayValue: b ? "True" : "False" };
+  },
+
+  literal(rawBool: boolean): RuntimeValue {
+    return this.make(rawBool);
+  },
+
+  isTruthy(val: RuntimeValue): boolean {
+    if (val.type === "int" || val.type === "float") return val.value !== 0;
+    if (val.type === "str") return val.value.length > 0;
+    if (val.type === "list") return val.value.length > 0;
+    if (val.type === "bool") return val.value;
+    return false;
+  },
+};
+
+export const BUILTIN_NAMES = new Set<string>([
+  "int", "float", "str", "bool",
+  "min", "max", "abs", "input", "print",
+  "len", "append", "sort", "reverse", "sum", "avg", "range",
+  "randint", "random",
+]);
+
+export const REMOVED_BUILTINS: Record<string, string> = {
+  index: "find x in list (or find all x in list)",
+  remove: "remove x from list (or remove all x from list / remove at i from list)",
+  swap: "swap a and b (or swap i and j in list)",
+};
+
+export function isNumeric(val: RuntimeValue): val is { type: "int" | "float"; value: number; displayValue: string } {
+  return val.type === "int" || val.type === "float";
+}
+
+export function formatRuntimeValue(
+  val: { type: RuntimeValue["type"]; value: number | string | boolean | RuntimeValue[]; displayValue?: string },
+  inContainer = false,
+  seen: Set<RuntimeValue[]> = new Set(),
+): string {
+  if (val.type === "bool") return val.value ? "True" : "False";
+  if (val.type === "str") return inContainer ? `"${val.value}"` : String(val.value);
+  if (val.type === "float") {
+    if (typeof val.displayValue === "string" && val.displayValue.includes(".")) return val.displayValue;
+    const num = Number(val.value);
+    return Number.isInteger(num) ? num.toFixed(1) : String(num);
+  }
+  if (val.type === "list") {
+    const listArr = val.value as RuntimeValue[];
+    if (seen.has(listArr)) return "[...]";
+    seen.add(listArr);
+    const rendered = `[${listArr.map((item) => formatRuntimeValue(item, true, seen)).join(", ")}]`;
+    seen.delete(listArr);
+    return rendered;
+  }
+  return String(val.value);
+}
+
+export function formatDisplayValue(
+  dataType: RuntimeValue["type"],
+  value: number | string | boolean | RuntimeValue[],
+  raw?: string,
+): string {
+  if (dataType === "bool") return value ? "True" : "False";
+  if (dataType === "str") return String(value);
+  if (dataType === "float") {
+    if (typeof raw === "string" && raw.includes(".")) return raw;
+    const num = Number(value);
+    return Number.isInteger(num) ? num.toFixed(1) : String(num);
+  }
+  if (dataType === "list") {
+    return formatRuntimeValue({ type: "list", value });
+  }
+  return String(value);
+}
+
+export function cloneValue(val: RuntimeValue): RuntimeValue {
+  if (val.type === "list") {
+    return { type: "list", value: val.value, displayValue: formatRuntimeValue(val) };
+  }
+  if (val.type === "int") return { type: "int", value: val.value, displayValue: val.displayValue };
+  if (val.type === "float") return { type: "float", value: val.value, displayValue: val.displayValue };
+  if (val.type === "str") return { type: "str", value: val.value, displayValue: val.displayValue };
+  return { type: "bool", value: val.value, displayValue: val.displayValue };
+}
+
+export function valuesEqual(left: RuntimeValue, right: RuntimeValue, seen: Set<RuntimeValue[]> = new Set()): boolean {
+  if (left.type === "list" && right.type === "list") {
+    if (left.value === right.value) return true;
+    if (left.value.length !== right.value.length) return false;
+    if (seen.has(left.value) && seen.has(right.value)) return true;
+    seen.add(left.value);
+    seen.add(right.value);
+    let allMatch = true;
+    for (let i = 0; i < left.value.length; i++) {
+      if (!valuesEqual(left.value[i], right.value[i], seen)) {
+        allMatch = false;
+        break;
+      }
+    }
+    seen.delete(left.value);
+    seen.delete(right.value);
+    return allMatch;
+  }
+  if (isNumeric(left) && isNumeric(right)) return left.value === right.value;
+  return left.type === right.type && left.value === right.value;
+}
+
+export function comparePair(op: string, left: RuntimeValue, right: RuntimeValue, line: number): boolean {
+  if (op === "is") return left.type === right.type && left.value === right.value;
+  if (op === "is not") return left.type !== right.type || left.value !== right.value;
+  if (op === "==") return valuesEqual(left, right);
+  if (op === "!=") return !valuesEqual(left, right);
+  if (op === "in" || op === "not in") {
+    let found = false;
+    if (right.type === "list") {
+      found = right.value.some((item) => valuesEqual(left, item));
+    } else if (right.type === "str") {
+      if (left.type !== "str") {
+        throw new LanguageError(`'${op}' on a string requires a string on the left (got '${left.type}').`, line, "Evaluator");
+      }
+      found = right.value.includes(left.value);
+    } else {
+      throw new LanguageError(`'${op}' only works on lists and strings (got '${right.type}').`, line, "Evaluator");
+    }
+    return op === "in" ? found : !found;
+  }
+
+  if (isNumeric(left) && isNumeric(right)) {
+    if (op === "<") return left.value < right.value;
+    if (op === "<=") return left.value <= right.value;
+    if (op === ">") return left.value > right.value;
+    if (op === ">=") return left.value >= right.value;
+  }
+  if (left.type === "str" && right.type === "str") {
+    if (op === "<") return left.value < right.value;
+    if (op === "<=") return left.value <= right.value;
+    if (op === ">") return left.value > right.value;
+    if (op === ">=") return left.value >= right.value;
+  }
+
+  throw new LanguageError(`Cannot compare '${left.type}' and '${right.type}' with '${op}'.`, line, "Evaluator");
+}
+
+export function applyBinaryOp(op: string, left: RuntimeValue, right: RuntimeValue, line: number): RuntimeValue {
+  if (op === "&&" || op === "||" || op === "^") {
+    if (left.type !== "int" || right.type !== "int") {
+      throw new LanguageError(`Bitwise operator '${op}' requires two integers (got '${left.type}' and '${right.type}').`, line, "Evaluator");
+    }
+    let value = 0;
+    if (op === "&&") value = left.value & right.value;
+    else if (op === "||") value = left.value | right.value;
+    else value = left.value ^ right.value;
+    return { type: "int", value, displayValue: String(value) };
+  }
+
+  if (op === "<<" || op === ">>") {
+    if (left.type !== "int" || right.type !== "int") {
+      throw new LanguageError(`Bit shift operator '${op}' requires two integers (got '${left.type}' and '${right.type}').`, line, "Evaluator");
+    }
+    if (right.value < 0) {
+      throw new LanguageError(`Negative shift count (${right.value}) is not allowed for '${op}'.`, line, "Evaluator");
+    }
+    const shifted =
+      op === "<<"
+        ? Number(BigInt(left.value) << BigInt(right.value))
+        : Number(BigInt(left.value) >> BigInt(right.value));
+    if (!Number.isFinite(shifted)) {
+      throw new LanguageError("Bit shift result is too large to represent as a number.", line, "Evaluator");
+    }
+    return { type: "int", value: shifted, displayValue: String(shifted) };
+  }
+
+  if (op === "+" && left.type === "str" && right.type === "str") {
+    const combined = left.value + right.value;
+    return { type: "str", value: combined, displayValue: combined };
+  }
+  if (op === "*" && left.type === "str" && right.type === "int") {
+    const repeated = right.value > 0 ? left.value.repeat(right.value) : "";
+    return { type: "str", value: repeated, displayValue: repeated };
+  }
+  if (op === "*" && left.type === "int" && right.type === "str") {
+    const repeated = left.value > 0 ? right.value.repeat(left.value) : "";
+    return { type: "str", value: repeated, displayValue: repeated };
+  }
+
+  if (!isNumeric(left) || !isNumeric(right)) {
+    const tip =
+      op === "+" ? " Use two numbers or two strings." : op === "*" ? " Use two numbers or string * int." : " Use numbers only.";
+    throw new LanguageError(`Cannot use '${op}' between '${left.type}' and '${right.type}'.${tip}`, line, "Evaluator");
+  }
+
+  const resultType: "int" | "float" = left.type === "float" || right.type === "float" ? "float" : "int";
+
+  if (op === "+") {
+    const value = left.value + right.value;
+    return { type: resultType, value, displayValue: formatDisplayValue(resultType, value) };
+  }
+  if (op === "-") {
+    const value = left.value - right.value;
+    return { type: resultType, value, displayValue: formatDisplayValue(resultType, value) };
+  }
+  if (op === "*") {
+    const value = left.value * right.value;
+    return { type: resultType, value, displayValue: formatDisplayValue(resultType, value) };
+  }
+  if (op === "/") {
+    if (right.value === 0) throw new LanguageError("Cannot divide by zero.", line, "Evaluator");
+    const value = left.value / right.value;
+    if (Number.isInteger(value) && Number.isSafeInteger(value)) {
+      const clean = value === 0 ? 0 : value;
+      return { type: "int", value: clean, displayValue: String(clean) };
+    }
+    return { type: "float", value, displayValue: formatDisplayValue("float", value) };
+  }
+  if (op === "//") {
+    if (right.value === 0) throw new LanguageError("Cannot divide by zero.", line, "Evaluator");
+    const value = Math.floor(left.value / right.value);
+    return { type: resultType, value, displayValue: formatDisplayValue(resultType, value) };
+  }
+  if (op === "%") {
+    if (right.value === 0) throw new LanguageError("Cannot divide by zero (modulo by zero).", line, "Evaluator");
+    const rawMod = ((left.value % right.value) + right.value) % right.value;
+    const value = rawMod === 0 ? 0 : rawMod;
+    return { type: resultType, value, displayValue: formatDisplayValue(resultType, value) };
+  }
+  if (op === "**") {
+    if (left.value === 0 && right.value < 0) {
+      throw new LanguageError("Cannot divide by zero (0 raised to a negative power).", line, "Evaluator");
+    }
+    const value = Math.pow(left.value, right.value);
+    if (Number.isNaN(value) || !Number.isFinite(value)) {
+      throw new LanguageError("Exponent result is not a finite real number.", line, "Evaluator");
+    }
+    const powType: "int" | "float" = left.type === "float" || right.type === "float" || right.value < 0 ? "float" : "int";
+    return { type: powType, value, displayValue: formatDisplayValue(powType, value) };
+  }
+
+  throw new LanguageError(`Unknown operator '${op}'.`, line, "Evaluator");
+}
+
+export function convertToInt(val: RuntimeValue, line: number): RuntimeValue {
+  if (val.type === "int") return val;
+  if (val.type === "float") {
+    const n = Math.trunc(val.value);
+    return { type: "int", value: n === 0 ? 0 : n, displayValue: String(n === 0 ? 0 : n) };
+  }
+  if (val.type === "bool") {
+    const n = val.value ? 1 : 0;
+    return { type: "int", value: n, displayValue: String(n) };
+  }
+  if (val.type === "str") {
+    const trimmed = val.value.trim();
+    if (!/^[+-]?\d+$/.test(trimmed)) {
+      throw new LanguageError(`Cannot convert '${val.value}' to int.`, line, "Evaluator");
+    }
+    const n = Number(trimmed);
+    if (!Number.isSafeInteger(n)) throw new LanguageError(`Integer '${val.value}' is too large.`, line, "Evaluator");
+    return { type: "int", value: n, displayValue: String(n) };
+  }
+  throw new LanguageError(`Cannot convert '${val.type}' to int.`, line, "Evaluator");
+}
+
+export function convertToFloat(val: RuntimeValue, line: number): RuntimeValue {
+  if (val.type === "float") return val;
+  if (val.type === "int") return { type: "float", value: val.value, displayValue: formatDisplayValue("float", val.value) };
+  if (val.type === "bool") {
+    const n = val.value ? 1 : 0;
+    return { type: "float", value: n, displayValue: formatDisplayValue("float", n) };
+  }
+  if (val.type === "str") {
+    const trimmed = val.value.trim();
+    if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(trimmed)) {
+      throw new LanguageError(`Cannot convert '${val.value}' to float.`, line, "Evaluator");
+    }
+    const n = Number(trimmed);
+    if (!Number.isFinite(n)) throw new LanguageError(`Float '${val.value}' is out of range.`, line, "Evaluator");
+    return { type: "float", value: n, displayValue: formatDisplayValue("float", n) };
+  }
+  throw new LanguageError(`Cannot convert '${val.type}' to float.`, line, "Evaluator");
+}
+
+export function convertToStr(val: RuntimeValue): RuntimeValue {
+  const s = formatRuntimeValue(val, false);
+  return { type: "str", value: s, displayValue: s };
+}
+
+export function convertToBool(val: RuntimeValue): RuntimeValue {
+  return BOOL_MODE.make(BOOL_MODE.isTruthy(val));
+}
+
+export function convertInputToBool(val: RuntimeValue, line: number): RuntimeValue {
+  const str = String(val.value);
+  const trimmed = str.trim().toLowerCase();
+  if (trimmed === "true" || trimmed === "1") return BOOL_MODE.make(true);
+  if (trimmed === "false" || trimmed === "0" || trimmed === "") return BOOL_MODE.make(false);
+  throw new LanguageError(`Cannot convert '${str}' to bool. Enter True, False, 1, or 0.`, line, "Evaluator");
+}
+
+export function applySlice(
+  target: RuntimeValue,
+  startVal: RuntimeValue | null,
+  endVal: RuntimeValue | null,
+  stepVal: RuntimeValue | null,
+  line: number,
+): RuntimeValue {
+  if (target.type !== "list" && target.type !== "str") {
+    throw new LanguageError(`Slicing only works on lists and strings (got '${target.type}').`, line, "Evaluator");
+  }
+
+  const len = target.value.length;
+  if (stepVal !== null && stepVal.type !== "int") {
+    throw new LanguageError(`Slice step must be an integer (got '${stepVal.type}').`, line, "Evaluator");
+  }
+  const step = stepVal === null ? 1 : stepVal.value;
+  if (step === 0) throw new LanguageError("Slice step cannot be zero.", line, "Evaluator");
+
+  function toZeroBasedBound(val: RuntimeValue | null, label: string, fallback: number): number {
+    if (val === null) return fallback;
+    if (val.type !== "int") {
+      throw new LanguageError(`Slice ${label} must be an integer (got '${val.type}').`, line, "Evaluator");
+    }
+    if (val.value === 0) {
+      throw new LanguageError(`Indexing starts at 1 in Arios: slice ${label} cannot be 0.`, line, "Evaluator");
+    }
+    return val.value > 0 ? val.value - 1 : len + val.value;
+  }
+
+  if (len === 0) {
+    return target.type === "str"
+      ? { type: "str", value: "", displayValue: "" }
+      : { type: "list", value: [], displayValue: "[]" };
+  }
+
+  let start: number;
+  let end: number;
+  if (step > 0) {
+    start = Math.max(0, toZeroBasedBound(startVal, "start", 0));
+    end = Math.min(len - 1, toZeroBasedBound(endVal, "end", len - 1));
+  } else {
+    start = Math.min(len - 1, toZeroBasedBound(startVal, "start", len - 1));
+    end = Math.max(0, toZeroBasedBound(endVal, "end", 0));
+  }
+
+  if (target.type === "str") {
+    let out = "";
+    for (let i = start; step > 0 ? i <= end : i >= end; i += step) {
+      out += target.value[i];
+    }
+    return { type: "str", value: out, displayValue: out };
+  }
+
+  const copied: RuntimeValue[] = [];
+  for (let i = start; step > 0 ? i <= end : i >= end; i += step) {
+    copied.push(cloneValue(target.value[i]));
+  }
+  return { type: "list", value: copied, displayValue: formatRuntimeValue({ type: "list", value: copied }) };
+}
+
+export function resolveIndex(length: number, indexVal: RuntimeValue, label: string, line: number): number {
+  if (indexVal.type !== "int") {
+    throw new LanguageError(`Index must be an integer (got '${indexVal.type}').`, line, "Evaluator");
+  }
+  if (indexVal.value === 0) {
+    throw new LanguageError(
+      "Indexing starts at 1 in Arios (0 is not valid). Use 1 for the first item or -1 for the last.",
+      line,
+      "Evaluator",
+    );
+  }
+  const idx = indexVal.value > 0 ? indexVal.value - 1 : length + indexVal.value;
+  if (idx < 0 || idx >= length) {
+    throw new LanguageError(
+      length === 0
+        ? `Cannot index ${indexVal.value} into an empty ${label}.`
+        : `Index ${indexVal.value} is out of range for ${label} of length ${length} (valid: 1 to ${length}, or -${length} to -1).`,
+      line,
+      "Evaluator",
+    );
+  }
+  return idx;
+}
+
+export function resolveInsertIndex(length: number, indexVal: RuntimeValue, line: number): number {
+  if (indexVal.type !== "int") {
+    throw new LanguageError(`Insert position must be an integer (got '${indexVal.type}').`, line, "Evaluator");
+  }
+  if (indexVal.value === 0) {
+    throw new LanguageError("Indexing starts at 1 in Arios (0 is not a valid position). Use 1 for the first position.", line, "Evaluator");
+  }
+  const idx = indexVal.value > 0 ? indexVal.value - 1 : length + 1 + indexVal.value;
+  if (idx < 0 || idx > length) {
+    throw new LanguageError(
+      `Insert position ${indexVal.value} is out of range for length ${length} (valid: 1 to ${length + 1}).`,
+      line,
+      "Evaluator",
+    );
+  }
+  return idx;
+}
+
+export function isPrimeInt(n: number): boolean {
+  if (n <= 1) return false;
+  if (n <= 3) return true;
+  if (n % 2 === 0 || n % 3 === 0) return false;
+  for (let d = 5; d * d <= n; d += 6) {
+    if (n % d === 0 || n % (d + 2) === 0) return false;
+  }
+  return true;
+}
+
+export function computeGcd(a: number, b: number): number {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x;
+}
+
+export function callSimpleBuiltin(name: string, args: RuntimeValue[], line: number): RuntimeValue | null {
+  if (name === "len") {
+    if (args.length !== 1) throw new LanguageError(`len() expects 1 argument, but got ${args.length}.`, line, "Evaluator");
+    const val = args[0];
+    if (val.type !== "list" && val.type !== "str") {
+      throw new LanguageError(`len() only works on lists and strings (got '${val.type}').`, line, "Evaluator");
+    }
+    return { type: "int", value: val.value.length, displayValue: String(val.value.length) };
+  }
+
+  if (name === "append") {
+    if (args.length !== 2) throw new LanguageError(`append() expects 2 arguments, but got ${args.length}.`, line, "Evaluator");
+    const listVal = args[0];
+    if (listVal.type !== "list") {
+      throw new LanguageError(`append() requires a list as its first argument (got '${listVal.type}').`, line, "Evaluator");
+    }
+    listVal.value.push(cloneValue(args[1]));
+    return { type: "list", value: listVal.value, displayValue: formatRuntimeValue(listVal) };
+  }
+
+  if (name === "sort") {
+    if (args.length !== 1) throw new LanguageError(`sort() expects 1 argument, but got ${args.length}.`, line, "Evaluator");
+    const listVal = args[0];
+    if (listVal.type !== "list") throw new LanguageError(`sort() requires a list (got '${listVal.type}').`, line, "Evaluator");
+    if (listVal.value.length > 1) {
+      const allNum = listVal.value.every(isNumeric);
+      const allStr = listVal.value.every((it) => it.type === "str");
+      if (!allNum && !allStr) throw new LanguageError("sort() requires a list of all numbers or all strings.", line, "Evaluator");
+      listVal.value.sort((a, b) => (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));
+    }
+    return { type: "list", value: listVal.value, displayValue: formatRuntimeValue(listVal) };
+  }
+
+  if (name === "reverse") {
+    if (args.length !== 1) throw new LanguageError(`reverse() expects 1 argument, but got ${args.length}.`, line, "Evaluator");
+    const listVal = args[0];
+    if (listVal.type !== "list") throw new LanguageError(`reverse() requires a list (got '${listVal.type}').`, line, "Evaluator");
+    listVal.value.reverse();
+    return { type: "list", value: listVal.value, displayValue: formatRuntimeValue(listVal) };
+  }
+
+  if (name === "sum") {
+    if (args.length !== 1) throw new LanguageError(`sum() expects 1 argument, but got ${args.length}.`, line, "Evaluator");
+    const listVal = args[0];
+    if (listVal.type !== "list") throw new LanguageError(`sum() requires a list (got '${listVal.type}').`, line, "Evaluator");
+    let total = 0;
+    let hasFloat = false;
+    for (const it of listVal.value) {
+      if (!isNumeric(it)) throw new LanguageError(`sum() requires a list of numbers (found '${it.type}').`, line, "Evaluator");
+      if (it.type === "float") hasFloat = true;
+      total += it.value;
+    }
+    const t: "int" | "float" = hasFloat ? "float" : "int";
+    return { type: t, value: total, displayValue: formatDisplayValue(t, total) };
+  }
+
+  if (name === "avg") {
+    if (args.length !== 1) throw new LanguageError(`avg() expects 1 argument, but got ${args.length}.`, line, "Evaluator");
+    const listVal = args[0];
+    if (listVal.type !== "list") throw new LanguageError(`avg() requires a list (got '${listVal.type}').`, line, "Evaluator");
+    if (listVal.value.length === 0) throw new LanguageError("avg() cannot be called on an empty list.", line, "Evaluator");
+    let total = 0;
+    for (const it of listVal.value) {
+      if (!isNumeric(it)) throw new LanguageError(`avg() requires a list of numbers (found '${it.type}').`, line, "Evaluator");
+      total += it.value;
+    }
+    const mean = total / listVal.value.length;
+    return { type: "float", value: mean, displayValue: formatDisplayValue("float", mean) };
+  }
+
+  if (name === "range") {
+    if (args.length < 1 || args.length > 3) {
+      throw new LanguageError(`range() expects 1, 2, or 3 arguments, but got ${args.length}.`, line, "Evaluator");
+    }
+    const vals: number[] = [];
+    for (const v of args) {
+      if (v.type !== "int") throw new LanguageError(`range() arguments must be integers (got '${v.type}').`, line, "Evaluator");
+      vals.push(v.value);
+    }
+    let start = 1;
+    let stop = 0;
+    let step = 1;
+    if (vals.length === 1) {
+      start = 1;
+      stop = vals[0];
+    } else if (vals.length === 2) {
+      start = vals[0];
+      stop = vals[1];
+      step = start <= stop ? 1 : -1;
+    } else {
+      start = vals[0];
+      stop = vals[1];
+      step = vals[2];
+    }
+    if (step === 0) throw new LanguageError("range() step cannot be zero.", line, "Evaluator");
+
+    const items: RuntimeValue[] = [];
+    for (let cur = start; step > 0 ? cur <= stop : cur >= stop; cur += step) {
+      items.push({ type: "int", value: cur, displayValue: String(cur) });
+    }
+    return { type: "list", value: items, displayValue: formatRuntimeValue({ type: "list", value: items }) };
+  }
+
+  if (name === "randint") {
+    if (args.length !== 2) throw new LanguageError(`randint() expects 2 arguments, but got ${args.length}.`, line, "Evaluator");
+    const [a, b] = args;
+    if (a.type !== "int" || b.type !== "int") throw new LanguageError("randint() requires two integers.", line, "Evaluator");
+    if (a.value > b.value) {
+      throw new LanguageError(`randint() start (${a.value}) cannot be greater than end (${b.value}).`, line, "Evaluator");
+    }
+    const n = Math.floor(Math.random() * (b.value - a.value + 1)) + a.value;
+    return { type: "int", value: n, displayValue: String(n) };
+  }
+
+  if (name === "random") {
+    if (args.length !== 2) throw new LanguageError(`random() expects 2 arguments, but got ${args.length}.`, line, "Evaluator");
+    const [a, b] = args;
+    if (!isNumeric(a) || !isNumeric(b)) throw new LanguageError("random() requires two numbers.", line, "Evaluator");
+    const lo = Math.min(a.value, b.value);
+    const hi = Math.max(a.value, b.value);
+    const n = lo + Math.random() * (hi - lo);
+    return { type: "float", value: n, displayValue: formatDisplayValue("float", n) };
+  }
+
+  if (name === "min" || name === "max") {
+    if (args.length < 1) throw new LanguageError(`${name}() expects at least 1 argument.`, line, "Evaluator");
+    const allNum = args.every(isNumeric);
+    const allStr = args.every((v) => v.type === "str");
+    if (!allNum && !allStr) {
+      throw new LanguageError(`${name}() requires all arguments to be numbers or all strings.`, line, "Evaluator");
+    }
+    let best = args[0];
+    for (let i = 1; i < args.length; i++) {
+      if (name === "min" ? args[i].value < best.value : args[i].value > best.value) best = args[i];
+    }
+    return cloneValue(best);
+  }
+
+  if (name === "abs") {
+    if (args.length !== 1) throw new LanguageError(`abs() expects 1 argument, but got ${args.length}.`, line, "Evaluator");
+    const val = args[0];
+    if (!isNumeric(val)) throw new LanguageError(`abs() requires a number (got '${val.type}').`, line, "Evaluator");
+    const absVal = Math.abs(val.value);
+    return { type: val.type, value: absVal, displayValue: formatDisplayValue(val.type, absVal) };
+  }
+
+  return null;
+}

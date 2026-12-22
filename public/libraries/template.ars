@@ -1,0 +1,9 @@
+<-- Arios Library Template (template.ars)
+    Save your own libraries in the libraries/ folder as <name>.ars
+    Load them from any Arios program using:
+        import <name>
+
+    Example helper functions you could put in a library:
+        double(x) = x * 2
+        greet(person) = "Hello, " + person
+-->

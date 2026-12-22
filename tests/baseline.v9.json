@@ -1,0 +1,3091 @@
+{
+  "examples": {
+    "englishListsDemo": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "after add: [5, 10, 20, 30, 20, 40]",
+        "after edits: [99, 30, 40]",
+        "swapped: [30, 99, 40]",
+        "first=30, last=40, empty=0",
+        "find 40: 3, count 40: 1",
+        "find all 'a': [2, 4, 6]",
+        "replaced text: bonono",
+        "grid cell 5, grid=[[1, 2], [3, 4, 5]]"
+      ],
+      "statementCount": 20,
+      "error": null,
+      "variables": [
+        {
+          "name": "nums",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[30, 99, 40]"
+        },
+        {
+          "name": "msg",
+          "address": 1001,
+          "type": "str",
+          "displayValue": "bonono"
+        },
+        {
+          "name": "grid",
+          "address": 1002,
+          "type": "list",
+          "displayValue": "[[1, 2], [3, 4, 5]]"
+        }
+      ],
+      "functions": []
+    },
+    "slicingCompDemo": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "inclusive slice [2, 3, 4], step [1, 3, 5, 7, 9]",
+        "slice kw: [2, 4, 6]",
+        "take first 3: [1, 2, 3]",
+        "take last 3: [7, 8, 9]",
+        "skip first 5: [6, 7, 8, 9]",
+        "squares: [1, 4, 9, 16, 25]",
+        "evens: [2, 4, 6, 8]",
+        "doubled big: [12, 14, 16, 18]",
+        "row sums: [3, 12]",
+        "paired sum: [11, 22, 33]"
+      ],
+      "statementCount": 14,
+      "error": null,
+      "variables": [
+        {
+          "name": "nums",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[1, 2, 3, 4, 5, 6, 7, 8, 9]"
+        },
+        {
+          "name": "grid",
+          "address": 1004,
+          "type": "list",
+          "displayValue": "[[1, 2], [3, 4, 5]]"
+        },
+        {
+          "name": "listA",
+          "address": 1006,
+          "type": "list",
+          "displayValue": "[1, 2, 3]"
+        },
+        {
+          "name": "listB",
+          "address": 1007,
+          "type": "list",
+          "displayValue": "[10, 20, 30]"
+        }
+      ],
+      "functions": []
+    },
+    "problemSolvingDemo": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "flatten: [1, 2, 3, 4, 5, 6]",
+        "transpose: [[1, 4], [2, 5], [3, 6]]",
+        "column 2: [2, 5]",
+        "unique: [1, 2, 3, 4]",
+        "joined: 10, 20, 30",
+        "split: [\"one\", \"two\", \"three\"]",
+        "zip: [[1, \"a\"], [2, \"b\"], [3, \"c\"]]",
+        "any > 8: 1",
+        "all > 0: 1",
+        "4 even: 1, 5 odd: 1",
+        "7 prime: 1, 9 not prime: 1",
+        "5 between 1 and 10: 1",
+        "gcd: 6, fact: 120, digits: [1, 2, 3, 4]"
+      ],
+      "statementCount": 15,
+      "error": null,
+      "variables": [
+        {
+          "name": "grid",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[[1, 2, 3], [4, 5, 6]]"
+        },
+        {
+          "name": "nums",
+          "address": 1001,
+          "type": "list",
+          "displayValue": "[1, 4, 7, 10]"
+        }
+      ],
+      "functions": []
+    },
+    "escapesDemo": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "line one\nline two\t(indented)",
+        "literal brackets: [not math]",
+        "semicolon stays; second part on same line",
+        "not a comment: <-- still visible!",
+        "She said \"Hi!\" and it's great\\fun",
+        "quoted \"hello\" with\nnewline"
+      ],
+      "statementCount": 7,
+      "error": null,
+      "variables": [
+        {
+          "name": "msg",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "She said \"Hi!\" and it's great\\fun"
+        }
+      ],
+      "functions": []
+    },
+    "multiAssignDemo": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "before: a=10, b=20",
+        "after swap: a=20, b=10",
+        "calculated together: x=3, y=5, z=4"
+      ],
+      "statementCount": 7,
+      "error": null,
+      "variables": [
+        {
+          "name": "a",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "20"
+        },
+        {
+          "name": "b",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "10"
+        },
+        {
+          "name": "x",
+          "address": 1002,
+          "type": "int",
+          "displayValue": "3"
+        },
+        {
+          "name": "y",
+          "address": 1003,
+          "type": "int",
+          "displayValue": "5"
+        },
+        {
+          "name": "z",
+          "address": 1004,
+          "type": "int",
+          "displayValue": "4"
+        }
+      ],
+      "functions": []
+    },
+    "untilDemo": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "Invalid input (Cannot convert 'abc' to int.). Please try again.",
+        "Thanks! Your age is 20."
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [
+        {
+          "name": "age",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "20"
+        }
+      ],
+      "functions": []
+    },
+    "tryFailDemo": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "error: Cannot divide by zero.",
+        "Optional message omitted — fallback ran safely!"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [
+        {
+          "name": "n",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "0"
+        },
+        {
+          "name": "x",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "0"
+        },
+        {
+          "name": "message",
+          "address": 1002,
+          "type": "str",
+          "displayValue": "Cannot divide by zero."
+        },
+        {
+          "name": "nums",
+          "address": 1003,
+          "type": "list",
+          "displayValue": "[1, 2]"
+        }
+      ],
+      "functions": []
+    },
+    "listsDemo": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "after append: [30, 10, 20, 40]",
+        "first=5, last=40, len=4",
+        "slice [10, 20, 40], reversed [40, 20, 10, 5]",
+        "sorted: [5, 10, 20, 40]",
+        "reversed in place: [40, 20, 10, 5]",
+        "removed 20: [40, 10, 5]",
+        "sum=55, avg=18.333333333333332, posOf10=2",
+        "10 in nums: 1, 99 not in nums: 1"
+      ],
+      "statementCount": 14,
+      "error": null,
+      "variables": [
+        {
+          "name": "nums",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[40, 10, 5]"
+        }
+      ],
+      "functions": []
+    },
+    "stringsDemo": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "first=A, last=s, len=5",
+        "slice rio, rev=soirA",
+        "joined: Hi Arios",
+        "repeat: hahaha",
+        "contains 'io': 1, not 'z': 1",
+        "pos of 'o': 4"
+      ],
+      "statementCount": 7,
+      "error": null,
+      "variables": [
+        {
+          "name": "word",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "Arios"
+        }
+      ],
+      "functions": []
+    },
+    "identityDemo": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "a=[99, 2, 3], b=[99, 2, 3], c=[1, 2, 3]",
+        "a is b: 1, a is c: 0",
+        "a == c: 0, a is not c: 1",
+        "1 == 1.0: 1, 1 is 1.0: 0"
+      ],
+      "statementCount": 8,
+      "error": null,
+      "variables": [
+        {
+          "name": "a",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[99, 2, 3]"
+        },
+        {
+          "name": "b",
+          "address": 1001,
+          "type": "list",
+          "displayValue": "[99, 2, 3]"
+        },
+        {
+          "name": "c",
+          "address": 1002,
+          "type": "list",
+          "displayValue": "[1, 2, 3]"
+        }
+      ],
+      "functions": []
+    },
+    "randomDemo": {
+      "ok": true,
+      "stopped": false,
+      "statementCount": 6,
+      "error": null,
+      "functions": [],
+      "nonDeterministic": true,
+      "variableNames": [
+        "nums",
+        "roll",
+        "temp"
+      ],
+      "outputCount": 3
+    },
+    "repeatLoopDemo": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "repeated 6 times!",
+        "Hip hip hooray!",
+        "Hip hip hooray!",
+        "Hip hip hooray!",
+        "apple",
+        "mango",
+        "fig"
+      ],
+      "statementCount": 5,
+      "error": null,
+      "variables": [
+        {
+          "name": "count",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "6"
+        },
+        {
+          "name": "fruit",
+          "address": 1001,
+          "type": "str",
+          "displayValue": "fig"
+        }
+      ],
+      "functions": []
+    },
+    "addressDemo": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "value is 10",
+        "via address: 10",
+        "swapped: a=2, b=1"
+      ],
+      "statementCount": 10,
+      "error": null,
+      "variables": [
+        {
+          "name": "value",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "10"
+        },
+        {
+          "name": "address",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "1000"
+        },
+        {
+          "name": "a",
+          "address": 1002,
+          "type": "int",
+          "displayValue": "2"
+        },
+        {
+          "name": "b",
+          "address": 1003,
+          "type": "int",
+          "displayValue": "1"
+        }
+      ],
+      "functions": [
+        {
+          "name": "swapAddr",
+          "params": [
+            "x",
+            "y"
+          ],
+          "line": 7
+        }
+      ]
+    },
+    "outputDemo": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "a",
+        "5+6",
+        "15",
+        "1",
+        "hello Asha your age is 19",
+        "quotes stripped; semicolon kept!",
+        "from print: 20 and Asha"
+      ],
+      "statementCount": 10,
+      "error": null,
+      "variables": [
+        {
+          "name": "name",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "Asha"
+        },
+        {
+          "name": "age",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "19"
+        },
+        {
+          "name": "a",
+          "address": 1002,
+          "type": "int",
+          "displayValue": "10"
+        }
+      ],
+      "functions": []
+    },
+    "inputDemo": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "Hello Asha! Age 19, score 9.5, from Delhi.",
+        "Next year you will be 20."
+      ],
+      "statementCount": 6,
+      "error": null,
+      "variables": [
+        {
+          "name": "name",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "Asha"
+        },
+        {
+          "name": "age",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "19"
+        },
+        {
+          "name": "score",
+          "address": 1002,
+          "type": "float",
+          "displayValue": "9.5"
+        },
+        {
+          "name": "city",
+          "address": 1003,
+          "type": "str",
+          "displayValue": "Delhi"
+        }
+      ],
+      "functions": []
+    },
+    "loopsV6": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "i = 1",
+        "i = 2",
+        "i = 3",
+        "i = 4",
+        "i = 5",
+        "multi-counter: j=9, count=13",
+        "down=3",
+        "down=2",
+        "down=1",
+        "oddSum = 16"
+      ],
+      "statementCount": 7,
+      "error": null,
+      "variables": [
+        {
+          "name": "i",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "6"
+        },
+        {
+          "name": "j",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "9"
+        },
+        {
+          "name": "count",
+          "address": 1002,
+          "type": "int",
+          "displayValue": "13"
+        },
+        {
+          "name": "down",
+          "address": 1003,
+          "type": "int",
+          "displayValue": "0"
+        },
+        {
+          "name": "oddSum",
+          "address": 1004,
+          "type": "int",
+          "displayValue": "16"
+        },
+        {
+          "name": "k",
+          "address": 1005,
+          "type": "int",
+          "displayValue": "9"
+        }
+      ],
+      "functions": []
+    },
+    "builtinsDemo": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "x: 20 y: 10 min: 2 max: 9 abs: 18"
+      ],
+      "statementCount": 13,
+      "error": null,
+      "variables": [
+        {
+          "name": "n1",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "42"
+        },
+        {
+          "name": "n2",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "3"
+        },
+        {
+          "name": "f1",
+          "address": 1002,
+          "type": "float",
+          "displayValue": "2.5"
+        },
+        {
+          "name": "s1",
+          "address": 1003,
+          "type": "str",
+          "displayValue": "123"
+        },
+        {
+          "name": "b1",
+          "address": 1004,
+          "type": "int",
+          "displayValue": "0"
+        },
+        {
+          "name": "b2",
+          "address": 1005,
+          "type": "int",
+          "displayValue": "1"
+        },
+        {
+          "name": "low",
+          "address": 1006,
+          "type": "int",
+          "displayValue": "2"
+        },
+        {
+          "name": "high",
+          "address": 1007,
+          "type": "int",
+          "displayValue": "9"
+        },
+        {
+          "name": "pos",
+          "address": 1008,
+          "type": "int",
+          "displayValue": "18"
+        },
+        {
+          "name": "x",
+          "address": 1009,
+          "type": "int",
+          "displayValue": "20"
+        },
+        {
+          "name": "y",
+          "address": 1010,
+          "type": "int",
+          "displayValue": "10"
+        }
+      ],
+      "functions": []
+    },
+    "shiftsAndShortcuts": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "n=12, half=2.5"
+      ],
+      "statementCount": 18,
+      "error": null,
+      "variables": [
+        {
+          "name": "leftShift",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "12"
+        },
+        {
+          "name": "rightShift",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "4"
+        },
+        {
+          "name": "precCheck",
+          "address": 1002,
+          "type": "int",
+          "displayValue": "6"
+        },
+        {
+          "name": "n",
+          "address": 1003,
+          "type": "int",
+          "displayValue": "12"
+        },
+        {
+          "name": "half",
+          "address": 1004,
+          "type": "float",
+          "displayValue": "2.5"
+        }
+      ],
+      "functions": []
+    },
+    "commentsV6": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "hello <-- not a comment -->",
+        "semicolons ; stay ; inside quotes"
+      ],
+      "statementCount": 4,
+      "error": null,
+      "variables": [
+        {
+          "name": "greeting",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "hello <-- not a comment -->"
+        },
+        {
+          "name": "note",
+          "address": 1001,
+          "type": "str",
+          "displayValue": "semicolons ; stay ; inside quotes"
+        }
+      ],
+      "functions": []
+    },
+    "logicBitwise": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "bitAnd=2, bitOr=7, bitXor=5, bitPrec=7"
+      ],
+      "statementCount": 14,
+      "error": null,
+      "variables": [
+        {
+          "name": "t",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "1"
+        },
+        {
+          "name": "f",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "0"
+        },
+        {
+          "name": "wAnd",
+          "address": 1002,
+          "type": "int",
+          "displayValue": "1"
+        },
+        {
+          "name": "wOr",
+          "address": 1003,
+          "type": "int",
+          "displayValue": "1"
+        },
+        {
+          "name": "wNot",
+          "address": 1004,
+          "type": "int",
+          "displayValue": "1"
+        },
+        {
+          "name": "wXor",
+          "address": 1005,
+          "type": "int",
+          "displayValue": "1"
+        },
+        {
+          "name": "wNand",
+          "address": 1006,
+          "type": "int",
+          "displayValue": "0"
+        },
+        {
+          "name": "wNor",
+          "address": 1007,
+          "type": "int",
+          "displayValue": "1"
+        },
+        {
+          "name": "wXnor",
+          "address": 1008,
+          "type": "int",
+          "displayValue": "1"
+        },
+        {
+          "name": "bitAnd",
+          "address": 1009,
+          "type": "int",
+          "displayValue": "2"
+        },
+        {
+          "name": "bitOr",
+          "address": 1010,
+          "type": "int",
+          "displayValue": "7"
+        },
+        {
+          "name": "bitXor",
+          "address": 1011,
+          "type": "int",
+          "displayValue": "5"
+        },
+        {
+          "name": "bitPrec",
+          "address": 1012,
+          "type": "int",
+          "displayValue": "7"
+        }
+      ],
+      "functions": []
+    },
+    "ifBlocks": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "changed to 7",
+        "grade=B, label=medium"
+      ],
+      "statementCount": 6,
+      "error": null,
+      "variables": [
+        {
+          "name": "a",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "7"
+        },
+        {
+          "name": "score",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "72"
+        },
+        {
+          "name": "grade",
+          "address": 1002,
+          "type": "str",
+          "displayValue": "B"
+        },
+        {
+          "name": "label",
+          "address": 1003,
+          "type": "str",
+          "displayValue": "medium"
+        }
+      ],
+      "functions": []
+    },
+    "ifInFunc": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "classify(-3) = negative, classify(8) = even",
+        "fact(5) = 120"
+      ],
+      "statementCount": 4,
+      "error": null,
+      "variables": [],
+      "functions": [
+        {
+          "name": "classify",
+          "params": [
+            "n"
+          ],
+          "line": 1
+        },
+        {
+          "name": "fact",
+          "params": [
+            "n"
+          ],
+          "line": 11
+        }
+      ]
+    },
+    "math": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "Hi, Arios! a=14, b=20, d=3.5"
+      ],
+      "statementCount": 8,
+      "error": null,
+      "variables": [
+        {
+          "name": "a",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "14"
+        },
+        {
+          "name": "b",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "20"
+        },
+        {
+          "name": "c",
+          "address": 1002,
+          "type": "int",
+          "displayValue": "5"
+        },
+        {
+          "name": "d",
+          "address": 1003,
+          "type": "float",
+          "displayValue": "3.5"
+        },
+        {
+          "name": "e",
+          "address": 1004,
+          "type": "int",
+          "displayValue": "3"
+        },
+        {
+          "name": "neg",
+          "address": 1005,
+          "type": "int",
+          "displayValue": "-8"
+        },
+        {
+          "name": "greeting",
+          "address": 1006,
+          "type": "str",
+          "displayValue": "Hi, Arios!"
+        }
+      ],
+      "functions": []
+    },
+    "funcOneline": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "sum=5, nested=18, avg=12.5"
+      ],
+      "statementCount": 8,
+      "error": null,
+      "variables": [
+        {
+          "name": "sumResult",
+          "address": 1002,
+          "type": "int",
+          "displayValue": "5"
+        },
+        {
+          "name": "nested",
+          "address": 1006,
+          "type": "int",
+          "displayValue": "18"
+        },
+        {
+          "name": "avg",
+          "address": 1009,
+          "type": "float",
+          "displayValue": "12.5"
+        }
+      ],
+      "functions": [
+        {
+          "name": "double",
+          "params": [
+            "x"
+          ],
+          "line": 1
+        },
+        {
+          "name": "add",
+          "params": [
+            "a",
+            "b"
+          ],
+          "line": 2
+        },
+        {
+          "name": "average",
+          "params": [
+            "a",
+            "b"
+          ],
+          "line": 3
+        },
+        {
+          "name": "ten",
+          "params": [],
+          "line": 4
+        }
+      ]
+    },
+    "funcMultiline": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "orderTotal=165.0, outer taxRate=0.1"
+      ],
+      "statementCount": 4,
+      "error": null,
+      "variables": [
+        {
+          "name": "taxRate",
+          "address": 1000,
+          "type": "float",
+          "displayValue": "0.1"
+        },
+        {
+          "name": "orderTotal",
+          "address": 1007,
+          "type": "float",
+          "displayValue": "165.0"
+        }
+      ],
+      "functions": [
+        {
+          "name": "checkout",
+          "params": [
+            "price",
+            "qty"
+          ],
+          "line": 2
+        }
+      ]
+    },
+    "basics": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "Asha (19), gpa=3.85"
+      ],
+      "statementCount": 9,
+      "error": null,
+      "variables": [
+        {
+          "name": "name",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "Asha"
+        },
+        {
+          "name": "age",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "19"
+        },
+        {
+          "name": "gpa",
+          "address": 1002,
+          "type": "float",
+          "displayValue": "3.85"
+        },
+        {
+          "name": "isStudent",
+          "address": 1003,
+          "type": "int",
+          "displayValue": "1"
+        },
+        {
+          "name": "hasGraduated",
+          "address": 1004,
+          "type": "int",
+          "displayValue": "0"
+        },
+        {
+          "name": "studentCopy",
+          "address": 1005,
+          "type": "str",
+          "displayValue": "Asha"
+        },
+        {
+          "name": "score",
+          "address": 1006,
+          "type": "int",
+          "displayValue": "100"
+        },
+        {
+          "name": "perfect",
+          "address": 1007,
+          "type": "float",
+          "displayValue": "100.0"
+        }
+      ],
+      "functions": []
+    },
+    "importTemplateDemo": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "Template library loaded!"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "errZeroIndex": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Evaluator",
+        "line": 3,
+        "message": "Indexing starts at 1 in Arios (0 is not valid). Use 1 for the first item or -1 for the last."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errTransposeDiff": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Evaluator",
+        "line": 3,
+        "message": "Cannot transpose: rows have different lengths (row 1 has 2, row 2 has 1)."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errRemovedFn": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Evaluator",
+        "line": 3,
+        "message": "Function 'index()' was removed in Arios v9. Use: find x in list (or find all x in list)"
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errUnknownEscape": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Lexer",
+        "line": 2,
+        "message": "Unknown escape sequence '\\q'. Supported: \\n, \\t, \\\\, \\\", \\', \\[, \\], \\;, \\<--"
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errMultiMismatch": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Parser",
+        "line": 2,
+        "message": "Multiple assignment count mismatch: 2 variables on the left, but 3 values on the right."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errFailNoTry": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Parser",
+        "line": 2,
+        "message": "Found 'fail' without a matching 'try' block."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errEndless": {
+      "ok": false,
+      "stopped": true,
+      "output": [],
+      "statementCount": 0,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "errStrAssign": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Evaluator",
+        "line": 3,
+        "message": "Strings cannot be changed by index."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errSliceZero": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Evaluator",
+        "line": 3,
+        "message": "Slice step cannot be zero."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errAvgEmpty": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Evaluator",
+        "line": 3,
+        "message": "avg() cannot be called on an empty list."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errRandArgs": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Evaluator",
+        "line": 2,
+        "message": "randint() start (10) cannot be greater than end (5)."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errMissingImport": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Evaluator",
+        "line": 2,
+        "message": "Failed to import 'doesNotExist': Library not found"
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errBadConvert": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Evaluator",
+        "line": 2,
+        "message": "Cannot convert 'hello' to int."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errSwapNonVar": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Parser",
+        "line": 3,
+        "message": "swap a and b requires two variable names (or use: swap 1 and 2 in list)."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errInvalidAddr": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Evaluator",
+        "line": 2,
+        "message": "Invalid memory address 9999: no live variable exists at that address."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errAddrNonVar": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Parser",
+        "line": 2,
+        "message": "'#' can only be used on a variable name (got '('). Example: #value"
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errNegShift": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Evaluator",
+        "line": 2,
+        "message": "Negative shift count (-2) is not allowed for '<<'."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errUnclosedComment": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Lexer",
+        "line": 1,
+        "message": "Unclosed comment: missing closing '-->' (comment started on line 1)."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errBadName": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Lexer",
+        "line": 2,
+        "message": "Invalid name 'my_score': underscores aren't allowed. Use camelCase (start lowercase, letters/digits only)."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errMissingDo": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Parser",
+        "line": 3,
+        "message": "Missing 'do' after the condition in 'while' loop. Example: while a < 8 do a++"
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errMissingThen": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Parser",
+        "line": 3,
+        "message": "Missing 'then' after the condition in 'if' block. Example: if a > 5 then b = 1"
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errAssignInCond": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Parser",
+        "line": 3,
+        "message": "Found '=' in 'if' condition. Use '==' to compare values, not '=' (which assigns a variable)."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errDivZero": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Evaluator",
+        "line": 2,
+        "message": "Cannot divide by zero."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errRecursion": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Evaluator",
+        "line": 2,
+        "message": "Function 'forever' called itself too many times (stopped at depth 200 to prevent infinite recursion)."
+      },
+      "variables": [],
+      "functions": []
+    },
+    "errUndefined": {
+      "ok": false,
+      "stopped": false,
+      "output": [],
+      "statementCount": 0,
+      "error": {
+        "stage": "Evaluator",
+        "line": 3,
+        "message": "Variable 'highestScore' does not exist yet."
+      },
+      "variables": [],
+      "functions": []
+    }
+  },
+  "lessons": {
+    "variables": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "Asha scored 100, rating 4.5, active=1"
+      ],
+      "statementCount": 7,
+      "error": null,
+      "variables": [
+        {
+          "name": "playerName",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "Asha"
+        },
+        {
+          "name": "score",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "100"
+        },
+        {
+          "name": "rating",
+          "address": 1002,
+          "type": "float",
+          "displayValue": "4.5"
+        },
+        {
+          "name": "isActive",
+          "address": 1003,
+          "type": "int",
+          "displayValue": "1"
+        },
+        {
+          "name": "isDone",
+          "address": 1004,
+          "type": "int",
+          "displayValue": "0"
+        },
+        {
+          "name": "copyName",
+          "address": 1005,
+          "type": "str",
+          "displayValue": "Asha"
+        }
+      ],
+      "functions": []
+    },
+    "comments": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "total is 15",
+        "0"
+      ],
+      "statementCount": 5,
+      "error": null,
+      "variables": [
+        {
+          "name": "a",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "5"
+        },
+        {
+          "name": "b",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "10"
+        },
+        {
+          "name": "total",
+          "address": 1002,
+          "type": "int",
+          "displayValue": "15"
+        }
+      ],
+      "functions": []
+    },
+    "output": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "name",
+        "5+6",
+        "11",
+        "Hello Ravi, next year you will be 19!",
+        "quotes are optional; semicolons stay inside quotes",
+        "from print: 36 Ravi"
+      ],
+      "statementCount": 8,
+      "error": null,
+      "variables": [
+        {
+          "name": "name",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "Ravi"
+        },
+        {
+          "name": "age",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "18"
+        }
+      ],
+      "functions": []
+    },
+    "escapes": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "line 1\nline 2\tindented",
+        "literal brackets: [not evaluated]",
+        "semicolon stays; still the same statement",
+        "not a comment: <-- visible text",
+        "She said \"hi\" and it's ok\\fun"
+      ],
+      "statementCount": 6,
+      "error": null,
+      "variables": [
+        {
+          "name": "quote",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "She said \"hi\" and it's ok\\fun"
+        }
+      ],
+      "functions": []
+    },
+    "math": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "14 20 2 3.5 3 2 8"
+      ],
+      "statementCount": 8,
+      "error": null,
+      "variables": [
+        {
+          "name": "a",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "14"
+        },
+        {
+          "name": "b",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "20"
+        },
+        {
+          "name": "exact",
+          "address": 1002,
+          "type": "int",
+          "displayValue": "2"
+        },
+        {
+          "name": "div",
+          "address": 1003,
+          "type": "float",
+          "displayValue": "3.5"
+        },
+        {
+          "name": "floorDiv",
+          "address": 1004,
+          "type": "int",
+          "displayValue": "3"
+        },
+        {
+          "name": "rem",
+          "address": 1005,
+          "type": "int",
+          "displayValue": "2"
+        },
+        {
+          "name": "power",
+          "address": 1006,
+          "type": "int",
+          "displayValue": "8"
+        }
+      ],
+      "functions": []
+    },
+    "multi-assign": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "before: 10 20",
+        "after swap: 20 10",
+        "combined: 3 10"
+      ],
+      "statementCount": 7,
+      "error": null,
+      "variables": [
+        {
+          "name": "a",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "20"
+        },
+        {
+          "name": "b",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "10"
+        },
+        {
+          "name": "x",
+          "address": 1002,
+          "type": "int",
+          "displayValue": "3"
+        },
+        {
+          "name": "y",
+          "address": 1003,
+          "type": "int",
+          "displayValue": "10"
+        }
+      ],
+      "functions": []
+    },
+    "input": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "Hello Asha (19), score 9.5, from Delhi!"
+      ],
+      "statementCount": 5,
+      "error": null,
+      "variables": [
+        {
+          "name": "name",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "Asha"
+        },
+        {
+          "name": "age",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "19"
+        },
+        {
+          "name": "score",
+          "address": 1002,
+          "type": "float",
+          "displayValue": "9.5"
+        },
+        {
+          "name": "city",
+          "address": 1003,
+          "type": "str",
+          "displayValue": "Delhi"
+        }
+      ],
+      "functions": []
+    },
+    "until": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "Invalid input (Cannot convert 'bad' to int.). Please try again.",
+        "Input did not meet the condition. Please try again.",
+        "Valid age recorded: 25"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [
+        {
+          "name": "age",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "25"
+        }
+      ],
+      "functions": []
+    },
+    "comparisons": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1 0",
+        "1 1 0 1"
+      ],
+      "statementCount": 5,
+      "error": null,
+      "variables": [
+        {
+          "name": "a",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[1, 2]"
+        },
+        {
+          "name": "b",
+          "address": 1001,
+          "type": "list",
+          "displayValue": "[1, 2]"
+        },
+        {
+          "name": "c",
+          "address": 1002,
+          "type": "list",
+          "displayValue": "[1, 2]"
+        }
+      ],
+      "functions": []
+    },
+    "word-logic": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1 1 1",
+        "1 0 1 1"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "bitwise": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "2 7 5",
+        "12 4"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "shortcuts": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "6"
+      ],
+      "statementCount": 8,
+      "error": null,
+      "variables": [
+        {
+          "name": "n",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "6"
+        }
+      ],
+      "functions": []
+    },
+    "conditionals": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "B passed"
+      ],
+      "statementCount": 4,
+      "error": null,
+      "variables": [
+        {
+          "name": "score",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "78"
+        },
+        {
+          "name": "grade",
+          "address": 1001,
+          "type": "str",
+          "displayValue": "B"
+        },
+        {
+          "name": "status",
+          "address": 1002,
+          "type": "str",
+          "displayValue": "passed"
+        }
+      ],
+      "functions": []
+    },
+    "loops": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "down: 3",
+        "down: 2",
+        "down: 1",
+        "repeats: 6 total: 12"
+      ],
+      "statementCount": 6,
+      "error": null,
+      "variables": [
+        {
+          "name": "repeats",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "6"
+        },
+        {
+          "name": "down",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "0"
+        },
+        {
+          "name": "total",
+          "address": 1002,
+          "type": "int",
+          "displayValue": "12"
+        },
+        {
+          "name": "n",
+          "address": 1003,
+          "type": "int",
+          "displayValue": "6"
+        }
+      ],
+      "functions": []
+    },
+    "functions": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "14 55.0 0.1"
+      ],
+      "statementCount": 4,
+      "error": null,
+      "variables": [
+        {
+          "name": "taxRate",
+          "address": 1000,
+          "type": "float",
+          "displayValue": "0.1"
+        }
+      ],
+      "functions": [
+        {
+          "name": "double",
+          "params": [
+            "x"
+          ],
+          "line": 2
+        },
+        {
+          "name": "totalWithTax",
+          "params": [
+            "price"
+          ],
+          "line": 3
+        }
+      ]
+    },
+    "lists-basics": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "list: [40, 20, 10, 5] first: 40 last: 5",
+        "len: 4 sum: 75 avg: 18.75",
+        "range: [1, 2, 3, 4, 5]"
+      ],
+      "statementCount": 8,
+      "error": null,
+      "variables": [
+        {
+          "name": "nums",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[40, 20, 10, 5]"
+        }
+      ],
+      "functions": []
+    },
+    "list-keywords": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[10, 99, 30, 20, 40] first: 10 last: 40 empty: 0",
+        "find all a: [2, 4, 6] count: 3",
+        "bonono"
+      ],
+      "statementCount": 11,
+      "error": null,
+      "variables": [
+        {
+          "name": "nums",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[10, 99, 30, 20, 40]"
+        },
+        {
+          "name": "msg",
+          "address": 1001,
+          "type": "str",
+          "displayValue": "bonono"
+        }
+      ],
+      "functions": []
+    },
+    "strings-slicing": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "A s rio soirA",
+        "Hi Arios hahaha 1 1"
+      ],
+      "statementCount": 3,
+      "error": null,
+      "variables": [
+        {
+          "name": "word",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "Arios"
+        }
+      ],
+      "functions": []
+    },
+    "slicing-comp": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[2, 4, 6]",
+        "[1, 2, 3] [8, 9] [7, 8, 9]",
+        "[1, 4, 9, 16, 25]",
+        "[2, 4, 6, 8]",
+        "[11, 22, 33]"
+      ],
+      "statementCount": 8,
+      "error": null,
+      "variables": [
+        {
+          "name": "nums",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[1, 2, 3, 4, 5, 6, 7, 8, 9]"
+        },
+        {
+          "name": "a",
+          "address": 1003,
+          "type": "list",
+          "displayValue": "[1, 2, 3]"
+        },
+        {
+          "name": "b",
+          "address": 1004,
+          "type": "list",
+          "displayValue": "[10, 20, 30]"
+        }
+      ],
+      "functions": []
+    },
+    "problem-solving": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "flatten: [1, 2, 3, 4] transpose: [[1, 3], [2, 4]] col 2: [2, 4]",
+        "unique: [1, 2, 3] join: 1, 2, 3",
+        "split: [\"a\", \"b\", \"c\"] zip: [[1, \"x\"], [2, \"y\"]]",
+        "any: 1 all: 1",
+        "prime: 1 between: 1",
+        "gcd: 6 fact: 120 digits: [1, 2, 3, 4]"
+      ],
+      "statementCount": 7,
+      "error": null,
+      "variables": [
+        {
+          "name": "grid",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[[1, 2], [3, 4]]"
+        }
+      ],
+      "functions": []
+    },
+    "random": {
+      "ok": true,
+      "stopped": false,
+      "statementCount": 3,
+      "error": null,
+      "functions": [],
+      "nonDeterministic": true,
+      "variableNames": [
+        "dice",
+        "temp"
+      ],
+      "outputCount": 1
+    },
+    "builtins": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "42 3.5 123 1",
+        "2 8 12"
+      ],
+      "statementCount": 6,
+      "error": null,
+      "variables": [
+        {
+          "name": "n",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "42"
+        },
+        {
+          "name": "f",
+          "address": 1001,
+          "type": "float",
+          "displayValue": "3.5"
+        },
+        {
+          "name": "s",
+          "address": 1002,
+          "type": "str",
+          "displayValue": "123"
+        },
+        {
+          "name": "b",
+          "address": 1003,
+          "type": "int",
+          "displayValue": "1"
+        }
+      ],
+      "functions": []
+    },
+    "addresses": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "value: 10 via addr: 10",
+        "swapped: 2 1"
+      ],
+      "statementCount": 9,
+      "error": null,
+      "variables": [
+        {
+          "name": "value",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "10"
+        },
+        {
+          "name": "addr",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "1000"
+        },
+        {
+          "name": "x",
+          "address": 1002,
+          "type": "int",
+          "displayValue": "2"
+        },
+        {
+          "name": "y",
+          "address": 1003,
+          "type": "int",
+          "displayValue": "1"
+        }
+      ],
+      "functions": []
+    },
+    "try-fail": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "caught error: Cannot divide by zero.",
+        "program kept running!"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [
+        {
+          "name": "message",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "Cannot divide by zero."
+        }
+      ],
+      "functions": []
+    },
+    "imports": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "Template loaded!"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [],
+      "functions": []
+    }
+  },
+  "keywords": {
+    "True": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [
+        {
+          "name": "isReady",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "1"
+        }
+      ],
+      "functions": []
+    },
+    "False": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "0"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [
+        {
+          "name": "isDone",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "0"
+        }
+      ],
+      "functions": []
+    },
+    "put": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "Hello Asha, 2+3=5"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [
+        {
+          "name": "name",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "Asha"
+        }
+      ],
+      "functions": []
+    },
+    "print": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "Sum: 6"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [
+        {
+          "name": "nums",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[1, 2, 3]"
+        }
+      ],
+      "functions": []
+    },
+    "get": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "Hi Asha!"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [
+        {
+          "name": "name",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "Asha"
+        }
+      ],
+      "functions": []
+    },
+    "until": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "Invalid input (Cannot convert 'abc' to int.). Please try again.",
+        "Input did not meet the condition. Please try again.",
+        "age=21"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [
+        {
+          "name": "age",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "21"
+        }
+      ],
+      "functions": []
+    },
+    "if": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "big"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [
+        {
+          "name": "x",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "8"
+        }
+      ],
+      "functions": []
+    },
+    "then": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "10"
+      ],
+      "statementCount": 3,
+      "error": null,
+      "variables": [
+        {
+          "name": "n",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "10"
+        }
+      ],
+      "functions": []
+    },
+    "else": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "B"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [
+        {
+          "name": "score",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "65"
+        }
+      ],
+      "functions": []
+    },
+    "try": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "caught: Cannot divide by zero."
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [
+        {
+          "name": "msg",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "Cannot divide by zero."
+        }
+      ],
+      "functions": []
+    },
+    "fail": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "fallback ran"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [
+        {
+          "name": "nums",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[1, 2]"
+        }
+      ],
+      "functions": []
+    },
+    "import": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "Loaded template!"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "while": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1",
+        "2",
+        "3"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [
+        {
+          "name": "n",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "4"
+        }
+      ],
+      "functions": []
+    },
+    "for": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [
+        {
+          "name": "i",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "5"
+        }
+      ],
+      "functions": []
+    },
+    "from": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[20, 30]"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [
+        {
+          "name": "nums",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[10, 20, 30, 40]"
+        }
+      ],
+      "functions": []
+    },
+    "to": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "4"
+      ],
+      "statementCount": 3,
+      "error": null,
+      "variables": [
+        {
+          "name": "total",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "4"
+        }
+      ],
+      "functions": []
+    },
+    "do": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "h",
+        "i"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [
+        {
+          "name": "ch",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "i"
+        }
+      ],
+      "functions": []
+    },
+    "stop": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1",
+        "2"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [
+        {
+          "name": "i",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "3"
+        }
+      ],
+      "functions": []
+    },
+    "skip": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1",
+        "3",
+        "4"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [
+        {
+          "name": "i",
+          "address": 1000,
+          "type": "int",
+          "displayValue": "5"
+        }
+      ],
+      "functions": []
+    },
+    "return": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "25"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [],
+      "functions": [
+        {
+          "name": "square",
+          "params": [
+            "n"
+          ],
+          "line": 1
+        }
+      ]
+    },
+    "delete": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "20"
+      ],
+      "statementCount": 4,
+      "error": null,
+      "variables": [
+        {
+          "name": "b",
+          "address": 1001,
+          "type": "int",
+          "displayValue": "20"
+        }
+      ],
+      "functions": []
+    },
+    "add": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[1, 2, 3, 9, 9]"
+      ],
+      "statementCount": 4,
+      "error": null,
+      "variables": [
+        {
+          "name": "nums",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[1, 2, 3, 9, 9]"
+        }
+      ],
+      "functions": []
+    },
+    "remove": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[1, 3]"
+      ],
+      "statementCount": 3,
+      "error": null,
+      "variables": [
+        {
+          "name": "nums",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[1, 3]"
+        }
+      ],
+      "functions": []
+    },
+    "replace": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "ho ho"
+      ],
+      "statementCount": 3,
+      "error": null,
+      "variables": [
+        {
+          "name": "msg",
+          "address": 1000,
+          "type": "str",
+          "displayValue": "ho ho"
+        }
+      ],
+      "functions": []
+    },
+    "swap": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[30, 20, 10]"
+      ],
+      "statementCount": 3,
+      "error": null,
+      "variables": [
+        {
+          "name": "nums",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[30, 20, 10]"
+        }
+      ],
+      "functions": []
+    },
+    "find": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "2 [2, 4, 6]"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "count": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "3"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "clear": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[]"
+      ],
+      "statementCount": 3,
+      "error": null,
+      "variables": [
+        {
+          "name": "nums",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[]"
+        }
+      ],
+      "functions": []
+    },
+    "first of": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "10 A"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "last of": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "30 s"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "empty": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1 0"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "all": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "at": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[10, 30]"
+      ],
+      "statementCount": 3,
+      "error": null,
+      "variables": [
+        {
+          "name": "nums",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[10, 30]"
+        }
+      ],
+      "functions": []
+    },
+    "with": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "a-b-c"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "by": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[\"one\", \"two\", \"three\"]"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "of": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[7, 7, 7]"
+      ],
+      "statementCount": 3,
+      "error": null,
+      "variables": [
+        {
+          "name": "nums",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[7, 7, 7]"
+        }
+      ],
+      "functions": []
+    },
+    "slice": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[2, 4, 6, 8]"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [
+        {
+          "name": "nums",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]"
+        }
+      ],
+      "functions": []
+    },
+    "step": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[1, 4, 7]"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "take first": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[10, 20, 30]"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "take last": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[30, 40]"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "skip first": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[30, 40]"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "each": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[1, 4, 9, 16, 25]"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "where": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[3, 4, 5]"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "give": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[11, 22, 33]"
+      ],
+      "statementCount": 3,
+      "error": null,
+      "variables": [
+        {
+          "name": "a",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[1, 2, 3]"
+        },
+        {
+          "name": "b",
+          "address": 1001,
+          "type": "list",
+          "displayValue": "[10, 20, 30]"
+        }
+      ],
+      "functions": []
+    },
+    "flatten": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[1, 2, 3, 4]"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "transpose": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[[1, 3], [2, 4]]"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "column": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[2, 4]"
+      ],
+      "statementCount": 2,
+      "error": null,
+      "variables": [
+        {
+          "name": "grid",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[[1, 2], [3, 4]]"
+        }
+      ],
+      "functions": []
+    },
+    "unique": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[1, 2, 3]"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "join": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1, 2, 3"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "split": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[\"a\", \"b\", \"c\"]"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "zip": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[[1, \"a\"], [2, \"b\"]]"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "any": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "is even": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1 0"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "is odd": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1 0"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "is prime": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1 1"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "between": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1 0"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "gcd of": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "6"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "factorial of": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "120"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "digits of": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "[1, 2, 3, 4]"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "and": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1 0"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "or": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1 0"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "not": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1 0"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "xor": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1 0"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "nand": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "0 1"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "nor": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1 0"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "xnor": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1 0"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "is": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1 0"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "is not": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1"
+      ],
+      "statementCount": 3,
+      "error": null,
+      "variables": [
+        {
+          "name": "a",
+          "address": 1000,
+          "type": "list",
+          "displayValue": "[1, 2]"
+        },
+        {
+          "name": "b",
+          "address": 1001,
+          "type": "list",
+          "displayValue": "[1, 2]"
+        }
+      ],
+      "functions": []
+    },
+    "in": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1 1"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    },
+    "not in": {
+      "ok": true,
+      "stopped": false,
+      "output": [
+        "1"
+      ],
+      "statementCount": 1,
+      "error": null,
+      "variables": [],
+      "functions": []
+    }
+  }
+}

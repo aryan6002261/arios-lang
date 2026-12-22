@@ -1,7 +1,0 @@
-{
-	"language_id": "rb",
-	"path": "${LOADER_SCRIPT_PATH}",
-	"scripts": [
-		"hello.rb"
-	]
-}
