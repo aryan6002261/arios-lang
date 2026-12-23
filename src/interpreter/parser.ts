@@ -188,6 +188,19 @@ function createExpressionParser(
       const right = parseXorXnor(lineNumber);
       left = { type: "LOGIC_OP", op: String(opToken.value), left, right, line: opToken.line };
     }
+    if (
+      left.type === "LOGIC_OP" &&
+      left.op === "and" &&
+      isIdent(peek(), "same") &&
+      isIdent(peek(1), "group") &&
+      peek(2)?.type === "IN"
+    ) {
+      if (!getActiveGroups().has("dsa")) {
+        throw new LanguageError("'same group in' needs: use dsa", lineNumber, "Parser");
+      }
+      advance(); advance(); advance();
+      return { type: "DSA_SAME_GROUP", a: left.left, b: left.right, ufNode: parsePhraseOperand(lineNumber), line: lineNumber };
+    }
     return left;
   }
 
@@ -260,6 +273,12 @@ function createExpressionParser(
       advance();
       return { op: "contains", binaryCheck: true, line: tok.line };
     }
+    if (isIdent(tok, "has") && getActiveGroups().has("dsa")) {
+      advance();
+      const isPrefix = isIdent(peek(), "prefix");
+      if (isPrefix) advance();
+      return { op: isPrefix ? "has prefix" : "has", line: tok.line };
+    }
     if (tok.type === "IS") {
       advance();
       const isNeg = Boolean(peek() && peek()!.type === "NOT");
@@ -326,6 +345,10 @@ function createExpressionParser(
     if (firstOp.setCheck) {
       const right = parsePhraseOperand(lineNumber);
       return { type: "SET_CHECK", op: firstOp.op as SetCheckOp, left: first, right, line: firstOp.line };
+    }
+    if (firstOp.op === "has" || firstOp.op === "has prefix") {
+      const textNode = parseBitwiseOr(firstOp.line);
+      return { type: "DSA_TRIE_CHECK", mode: firstOp.op === "has prefix" ? "prefix" : "word", trieNode: first, textNode, line: firstOp.line };
     }
     if (firstOp.binaryCheck) {
       const right = parsePhraseOperand(lineNumber);
@@ -514,6 +537,12 @@ function createExpressionParser(
         base = { type: "PERCENT_OF", pctNode: base, totalNode: parsePhraseOperand(pTok.line), line: pTok.line };
         continue;
       }
+      if (isIdent(peek(), "as") && isIdent(peek(1), "json") && getActiveGroups().has("text")) {
+        const jTok = advance();
+        advance();
+        base = { type: "TO_JSON", target: base, line: jTok.line };
+        continue;
+      }
       const convertKind = tryReadConvertAs();
       if (convertKind) {
         base = { type: "CONVERT_AS", valueNode: base, kind: convertKind, line: base.line };
@@ -678,6 +707,8 @@ function createExpressionParser(
     if (isIdent(tok, "starts") && isIdent(peek(1), "with")) return true;
     if (isIdent(tok, "ends") && isIdent(peek(1), "with")) return true;
     if (isIdent(tok, "contains")) return true;
+    if (isIdent(tok, "has") && getActiveGroups().has("dsa")) return true;
+    if (isIdent(tok, "as") && isIdent(peek(1), "json") && getActiveGroups().has("text")) return true;
     if (isIdent(tok, "as") && peek(1) && CONVERT_KINDS.has(String(peek(1)!.value))) return true;
     if (tok.type === "IS") {
       const next = peek(1)?.type === "NOT" ? peek(2) : peek(1);
@@ -1019,7 +1050,7 @@ function createExpressionParser(
   }
 
   // Parses all keyword expressions (strictly applying the bracket rule!)
-  function requireGroup(group: "data" | "charts", phrase: string, line: number): void {
+  function requireGroup(group: "data" | "charts" | "math" | "text" | "dsa", phrase: string, line: number): void {
     if (!getActiveGroups().has(group)) {
       throw new LanguageError(`'${phrase}' needs: use ${group}`, line, "Parser");
     }
@@ -1027,6 +1058,351 @@ function createExpressionParser(
 
   function tryParseKeywordExpression(word: string, line: number): ExprNode | null {
     const next1 = peek(1);
+
+    // Phase 3 (v15): Math expressions (group: math)
+    if (word === "e" && getActiveGroups().has("math") && (!next1 || next1.type !== "EQUALS")) {
+      advance();
+      return { type: "CONST_E", line };
+    }
+    if ((word === "sin" || word === "cos" || word === "tan" || word === "arcsin" || word === "arccos" || word === "arctan") && isIdent(next1, "of")) {
+      requireGroup("math", `${word} of`, line);
+      advance(); advance();
+      const operand = withStopWords(["degrees", "degree"], () => parsePhraseOperand(line));
+      let degrees = false;
+      if (isIdent(peek(), "degrees") || isIdent(peek(), "degree")) { advance(); degrees = true; }
+      return { type: "TRIG_OP", op: word, operand, degrees, line };
+    }
+    if (word === "power" && isPhraseStartToken(next1)) {
+      requireGroup("math", "power ... to ...", line);
+      advance();
+      const base = withStopWords(["to"], () => parsePhraseOperand(line));
+      expectIdent("to", "Expected 'to' in 'power [a] to [b]'.", line);
+      return { type: "POWER_TO", base, exp: parsePhraseOperand(line), line };
+    }
+    if (word === "root" && isPhraseStartToken(next1)) {
+      requireGroup("math", "root N of", line);
+      advance();
+      const degree = withStopWords(["of"], () => parsePhraseOperand(line));
+      expectIdent("of", "Expected 'of' in 'root 3 of [x]'.", line);
+      return { type: "NTH_ROOT", degree, value: parsePhraseOperand(line), line };
+    }
+    if ((word === "mean" || word === "mode" || word === "variance") && isIdent(next1, "of")) {
+      requireGroup("math", `${word} of`, line);
+      advance(); advance();
+      return { type: "STATS_OP", op: word, target: parsePhraseOperand(line), line };
+    }
+    if (word === "standard" && isIdent(next1, "deviation") && isIdent(peek(2), "of")) {
+      requireGroup("math", "standard deviation of", line);
+      advance(); advance(); advance();
+      return { type: "STATS_OP", op: "stddev", target: parsePhraseOperand(line), line };
+    }
+    if (word === "normalize" && isPhraseStartToken(next1)) {
+      requireGroup("math", "normalize", line);
+      advance();
+      return { type: "STATS_OP", op: "normalize", target: parsePhraseOperand(line), line };
+    }
+    if (word === "percentile" && isPhraseStartToken(next1)) {
+      requireGroup("math", "percentile P of", line);
+      advance();
+      const pctNode = withStopWords(["of"], () => parsePhraseOperand(line));
+      expectIdent("of", "Expected 'of' in 'percentile 90 of [nums]'.", line);
+      return { type: "PERCENTILE_OF", pctNode, target: parsePhraseOperand(line), line };
+    }
+    if (word === "correlation" && isIdent(next1, "of")) {
+      requireGroup("math", "correlation of", line);
+      advance(); advance();
+      const a = withStopWords(["and"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "AND") throw new LanguageError("Expected 'and' in 'correlation of [a] and [b]'.", line, "Parser");
+      advance();
+      return { type: "PAIR_STATS_OP", op: "correlation", a, b: parsePhraseOperand(line), line };
+    }
+    if (word === "linear" && isIdent(next1, "fit") && isIdent(peek(2), "of")) {
+      requireGroup("math", "linear fit of", line);
+      advance(); advance(); advance();
+      const a = withStopWords(["and"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "AND") throw new LanguageError("Expected 'and' in 'linear fit of [xs] and [ys]'.", line, "Parser");
+      advance();
+      return { type: "PAIR_STATS_OP", op: "linearFit", a, b: parsePhraseOperand(line), line };
+    }
+    if (word === "dot" && isIdent(next1, "product") && isIdent(peek(2), "of")) {
+      requireGroup("math", "dot product of", line);
+      advance(); advance(); advance();
+      const a = withStopWords(["and"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "AND") throw new LanguageError("Expected 'and' in 'dot product of [a] and [b]'.", line, "Parser");
+      advance();
+      return { type: "PAIR_STATS_OP", op: "dotProduct", a, b: parsePhraseOperand(line), line };
+    }
+    if (word === "permutations" && isIdent(next1, "of")) {
+      requireGroup("math", "permutations of", line);
+      advance(); advance();
+      const target = withStopWords(["taken"], () => parsePhraseOperand(line));
+      let takenNode: ExprNode | null = null;
+      if (isIdent(peek(), "taken")) { advance(); takenNode = parsePhraseOperand(line); }
+      return { type: "PERMUTATIONS_OF", target, takenNode, line };
+    }
+    if (word === "combinations" && isIdent(next1, "of")) {
+      requireGroup("math", "combinations of ... taken ...", line);
+      advance(); advance();
+      const target = withStopWords(["taken"], () => parsePhraseOperand(line));
+      expectIdent("taken", "Expected 'taken' in 'combinations of [list] taken 2'.", line);
+      return { type: "COMBINATIONS_OF", target, takenNode: parsePhraseOperand(line), line };
+    }
+    if (word === "subsets" && isIdent(next1, "of")) {
+      requireGroup("math", "subsets of", line);
+      advance(); advance();
+      return { type: "SUBSETS_OF", target: parsePhraseOperand(line), line };
+    }
+    if (word === "pairs" && isIdent(next1, "from")) {
+      requireGroup("math", "pairs from ... and ...", line);
+      advance(); advance();
+      const a = withStopWords(["and"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "AND") throw new LanguageError("Expected 'and' in 'pairs from [a] and [b]'.", line, "Parser");
+      advance();
+      return { type: "PAIRS_FROM", a, b: parsePhraseOperand(line), line };
+    }
+    if (word === "prime" && isIdent(next1, "factors") && isIdent(peek(2), "of")) {
+      requireGroup("math", "prime factors of", line);
+      advance(); advance(); advance();
+      return { type: "PRIME_FACTORS", n: parsePhraseOperand(line), line };
+    }
+    if (word === "nth" && isIdent(next1, "fibonacci")) {
+      requireGroup("math", "nth fibonacci", line);
+      advance(); advance();
+      return { type: "NTH_FIBONACCI", n: parsePhraseOperand(line), line };
+    }
+    if (word === "primes" && isIdent(next1, "up") && isIdent(peek(2), "to")) {
+      requireGroup("math", "primes up to", line);
+      advance(); advance(); advance();
+      return { type: "PRIMES_UP_TO", n: parsePhraseOperand(line), line };
+    }
+    if (word === "matrix" && isIdent(next1, "multiply")) {
+      requireGroup("math", "matrix multiply", line);
+      advance(); advance();
+      const a = withStopWords(["by"], () => parsePhraseOperand(line));
+      expectIdent("by", "Expected 'by' in 'matrix multiply [a] by [b]'.", line);
+      return { type: "MATRIX_MUL", a, b: parsePhraseOperand(line), line };
+    }
+    if ((word === "determinant" || word === "inverse") && isIdent(next1, "of")) {
+      requireGroup("math", `${word} of`, line);
+      advance(); advance();
+      return { type: "MATRIX_UNARY", op: word, target: parsePhraseOperand(line), line };
+    }
+    if (word === "identity" && isIdent(next1, "matrix") && isIdent(peek(2), "of") && isIdent(peek(3), "size")) {
+      requireGroup("math", "identity matrix of size", line);
+      advance(); advance(); advance(); advance();
+      return { type: "IDENTITY_MATRIX", sizeNode: parsePhraseOperand(line), line };
+    }
+
+    // Phase 3 (v15): Text expressions (group: text)
+    if (word === "matches" && isPhraseStartToken(next1)) {
+      requireGroup("text", "matches ... in", line);
+      advance();
+      const patternNode = withStopWords(["in"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'matches \"pat\" in [t]'.", line, "Parser");
+      advance();
+      return { type: "REGEX_MATCHES", patternNode, target: parsePhraseOperand(line), line };
+    }
+    if (word === "find" && isIdent(next1, "all") && isIdent(peek(2), "matches") && isIdent(peek(3), "of")) {
+      requireGroup("text", "find all matches of", line);
+      advance(); advance(); advance(); advance();
+      const patternNode = withStopWords(["in"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'find all matches of \"pat\" in [t]'.", line, "Parser");
+      advance();
+      return { type: "REGEX_FIND_ALL", patternNode, target: parsePhraseOperand(line), line };
+    }
+    if (word === "replace" && isIdent(next1, "pattern")) {
+      requireGroup("text", "replace pattern", line);
+      advance(); advance();
+      const patternNode = withStopWords(["with"], () => parsePhraseOperand(line));
+      expectIdent("with", "Expected 'with' in 'replace pattern \"a+\" with \"b\" in [t]'.", line);
+      const replaceNode = withStopWords(["in"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'replace pattern ... with ... in [t]'.", line, "Parser");
+      advance();
+      return { type: "REGEX_REPLACE", patternNode, replaceNode, target: parsePhraseOperand(line), line };
+    }
+    if (word === "parse" && isIdent(next1, "json")) {
+      requireGroup("text", "parse json", line);
+      advance(); advance();
+      return { type: "PARSE_JSON", target: parsePhraseOperand(line), line };
+    }
+    if (word === "date" && isIdent(next1, "of")) {
+      requireGroup("text", "date of", line);
+      advance(); advance();
+      return { type: "DATE_OF", target: parsePhraseOperand(line), line };
+    }
+    if (word === "days" && isIdent(next1, "between")) {
+      requireGroup("text", "days between", line);
+      advance(); advance();
+      const a = withStopWords(["and"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "AND") throw new LanguageError("Expected 'and' in 'days between [a] and [b]'.", line, "Parser");
+      advance();
+      return { type: "DAYS_BETWEEN", a, b: parsePhraseOperand(line), line };
+    }
+    if (word === "add" && isPhraseStartToken(next1)) {
+      let off = 1;
+      if (peek(off)?.type === "LBRACKET") {
+        let d = 0;
+        while (peek(off)) { if (peek(off)!.type === "LBRACKET") d++; else if (peek(off)!.type === "RBRACKET") { d--; if (d === 0) { off++; break; } } off++; }
+      } else off++;
+      if (isIdent(peek(off), "days") || isIdent(peek(off), "day")) {
+        requireGroup("text", "add N days to", line);
+        advance();
+        const daysNode = withStopWords(["days", "day"], () => parsePhraseOperand(line));
+        advance();
+        expectIdent("to", "Expected 'to' in 'add 3 days to [date]'.", line);
+        return { type: "ADD_DAYS_TO", daysNode, dateNode: parsePhraseOperand(line), line };
+      }
+    }
+    if (word === "format" && isPhraseStartToken(next1)) {
+      requireGroup("text", "format ... as ...", line);
+      advance();
+      const dateNode = withStopWords(["as"], () => parsePhraseOperand(line));
+      expectIdent("as", "Expected 'as' in 'format [date] as \"year-month-day\"'.", line);
+      return { type: "FORMAT_DATE", dateNode, fmtNode: parsePhraseOperand(line), line };
+    }
+
+    // Phase 3 (v15): DSA constructors, queries & algorithms (group: dsa)
+    if (word === "new" && isIdent(next1, "stack")) { requireGroup("dsa", "new stack", line); advance(); advance(); return { type: "NEW_DSA", kind: "stack", line }; }
+    if (word === "new" && isIdent(next1, "queue")) { requireGroup("dsa", "new queue", line); advance(); advance(); return { type: "NEW_DSA", kind: "queue", line }; }
+    if (word === "new" && isIdent(next1, "deque")) { requireGroup("dsa", "new deque", line); advance(); advance(); return { type: "NEW_DSA", kind: "deque", line }; }
+    if (word === "new" && isIdent(next1, "min") && isIdent(peek(2), "heap")) { requireGroup("dsa", "new min heap", line); advance(); advance(); advance(); return { type: "NEW_DSA", kind: "minHeap", line }; }
+    if (word === "new" && isIdent(next1, "max") && isIdent(peek(2), "heap")) { requireGroup("dsa", "new max heap", line); advance(); advance(); advance(); return { type: "NEW_DSA", kind: "maxHeap", line }; }
+    if (word === "new" && isIdent(next1, "linked") && isIdent(peek(2), "list")) { requireGroup("dsa", "new linked list", line); advance(); advance(); advance(); return { type: "NEW_DSA", kind: "linkedList", line }; }
+    if (word === "new" && isIdent(next1, "directed") && isIdent(peek(2), "graph")) { requireGroup("dsa", "new directed graph", line); advance(); advance(); advance(); return { type: "NEW_DSA", kind: "directedGraph", line }; }
+    if (word === "new" && isIdent(next1, "graph")) { requireGroup("dsa", "new graph", line); advance(); advance(); return { type: "NEW_DSA", kind: "graph", line }; }
+    if (word === "new" && isIdent(next1, "tree")) { requireGroup("dsa", "new tree", line); advance(); advance(); return { type: "NEW_DSA", kind: "tree", line }; }
+    if (word === "new" && isIdent(next1, "trie")) { requireGroup("dsa", "new trie", line); advance(); advance(); return { type: "NEW_DSA", kind: "trie", line }; }
+    if (word === "new" && isIdent(next1, "groups") && isIdent(peek(2), "of")) { requireGroup("dsa", "new groups of", line); advance(); advance(); advance(); return { type: "NEW_GROUPS_OF", sizeNode: parsePhraseOperand(line), line }; }
+
+    if (word === "pop" && isIdent(next1, "front") && isIdent(peek(2), "from")) { requireGroup("dsa", "pop front from", line); advance(); advance(); advance(); return { type: "DSA_POP", op: "popFront", target: parsePhraseOperand(line), line }; }
+    if (word === "pop" && isIdent(next1, "back") && isIdent(peek(2), "from")) { requireGroup("dsa", "pop back from", line); advance(); advance(); advance(); return { type: "DSA_POP", op: "popBack", target: parsePhraseOperand(line), line }; }
+    if (word === "pop" && isIdent(next1, "from")) { requireGroup("dsa", "pop from", line); advance(); advance(); return { type: "DSA_POP", op: "popStack", target: parsePhraseOperand(line), line }; }
+    if (word === "dequeue" && isIdent(next1, "from")) { requireGroup("dsa", "dequeue from", line); advance(); advance(); return { type: "DSA_POP", op: "dequeue", target: parsePhraseOperand(line), line }; }
+    if (word === "take" && isIdent(next1, "smallest") && isIdent(peek(2), "from")) { requireGroup("dsa", "take smallest from", line); advance(); advance(); advance(); return { type: "DSA_POP", op: "takeSmallest", target: parsePhraseOperand(line), line }; }
+    if (word === "take" && isIdent(next1, "largest") && isIdent(peek(2), "from")) { requireGroup("dsa", "take largest from", line); advance(); advance(); advance(); return { type: "DSA_POP", op: "takeLargest", target: parsePhraseOperand(line), line }; }
+
+    if (word === "top" && isIdent(next1, "of")) { requireGroup("dsa", "top of", line); advance(); advance(); return { type: "DSA_PEEK", op: "topStack", target: parsePhraseOperand(line), line }; }
+    if (word === "front" && isIdent(next1, "of")) { requireGroup("dsa", "front of", line); advance(); advance(); return { type: "DSA_PEEK", op: "frontQueue", target: parsePhraseOperand(line), line }; }
+    if (word === "peek" && isIdent(next1, "smallest") && isIdent(peek(2), "of")) { requireGroup("dsa", "peek smallest of", line); advance(); advance(); advance(); return { type: "DSA_PEEK", op: "peekSmallest", target: parsePhraseOperand(line), line }; }
+    if (word === "peek" && isIdent(next1, "largest") && isIdent(peek(2), "of")) { requireGroup("dsa", "peek largest of", line); advance(); advance(); advance(); return { type: "DSA_PEEK", op: "peekLargest", target: parsePhraseOperand(line), line }; }
+    if (word === "middle" && isIdent(next1, "of")) { requireGroup("dsa", "middle of", line); advance(); advance(); return { type: "DSA_PEEK", op: "middleList", target: parsePhraseOperand(line), line }; }
+    if (word === "has" && isIdent(next1, "loop")) { requireGroup("dsa", "has loop", line); advance(); advance(); return { type: "DSA_PEEK", op: "hasLoop", target: parsePhraseOperand(line), line }; }
+    if (word === "has" && isIdent(next1, "cycle")) { requireGroup("dsa", "has cycle", line); advance(); advance(); return { type: "DSA_PEEK", op: "hasCycle", target: parsePhraseOperand(line), line }; }
+    if (word === "height" && isIdent(next1, "of")) { requireGroup("dsa", "height of", line); advance(); advance(); return { type: "DSA_PEEK", op: "heightTree", target: parsePhraseOperand(line), line }; }
+    if (word === "inorder" && isIdent(next1, "of")) { requireGroup("dsa", "inorder of", line); advance(); advance(); return { type: "DSA_PEEK", op: "inorder", target: parsePhraseOperand(line), line }; }
+    if (word === "preorder" && isIdent(next1, "of")) { requireGroup("dsa", "preorder of", line); advance(); advance(); return { type: "DSA_PEEK", op: "preorder", target: parsePhraseOperand(line), line }; }
+    if (word === "postorder" && isIdent(next1, "of")) { requireGroup("dsa", "postorder of", line); advance(); advance(); return { type: "DSA_PEEK", op: "postorder", target: parsePhraseOperand(line), line }; }
+    if (word === "level" && isIdent(next1, "order") && isIdent(peek(2), "of")) { requireGroup("dsa", "level order of", line); advance(); advance(); advance(); return { type: "DSA_PEEK", op: "levelOrder", target: parsePhraseOperand(line), line }; }
+    if (word === "nodes" && isIdent(next1, "of")) { requireGroup("dsa", "nodes of", line); advance(); advance(); return { type: "DSA_PEEK", op: "nodesGraph", target: parsePhraseOperand(line), line }; }
+    if (word === "edges" && isIdent(next1, "of")) { requireGroup("dsa", "edges of", line); advance(); advance(); return { type: "DSA_PEEK", op: "edgesGraph", target: parsePhraseOperand(line), line }; }
+    if (word === "group" && isIdent(next1, "count") && isIdent(peek(2), "of")) { requireGroup("dsa", "group count of", line); advance(); advance(); advance(); return { type: "DSA_PEEK", op: "groupCount", target: parsePhraseOperand(line), line }; }
+    if (word === "topological" && isIdent(next1, "order") && isIdent(peek(2), "of")) { requireGroup("dsa", "topological order of", line); advance(); advance(); advance(); return { type: "DSA_PEEK", op: "topoOrder", target: parsePhraseOperand(line), line }; }
+    if (word === "connected" && isIdent(next1, "parts") && isIdent(peek(2), "of")) { requireGroup("dsa", "connected parts of", line); advance(); advance(); advance(); return { type: "DSA_PEEK", op: "connectedParts", target: parsePhraseOperand(line), line }; }
+    if (word === "minimum" && isIdent(next1, "spanning") && isIdent(peek(2), "tree") && isIdent(peek(3), "of")) { requireGroup("dsa", "minimum spanning tree of", line); advance(); advance(); advance(); advance(); return { type: "DSA_PEEK", op: "mst", target: parsePhraseOperand(line), line }; }
+
+    if ((word === "neighbors" || word === "degree") && isIdent(next1, "of")) {
+      requireGroup("dsa", `${word} of`, line);
+      advance(); advance();
+      const nodeVal = withStopWords(["in"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "IN") throw new LanguageError(`Expected 'in' in '${word} of "a" in [g]'.`, line, "Parser");
+      advance();
+      return { type: "DSA_GRAPH_NODE_QUERY", op: word, nodeVal, graphNode: parsePhraseOperand(line), line };
+    }
+    if (word === "search" && isPhraseStartToken(next1)) {
+      requireGroup("dsa", "search ... in", line);
+      advance();
+      const valNode = withStopWords(["in"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'search 5 in [t]'.", line, "Parser");
+      advance();
+      return { type: "DSA_SEARCH_TREE", valNode, treeNode: parsePhraseOperand(line), line };
+    }
+    if (word === "words" && isIdent(next1, "with") && isIdent(peek(2), "prefix")) {
+      requireGroup("dsa", "words with prefix", line);
+      advance(); advance(); advance();
+      const prefixNode = withStopWords(["in"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'words with prefix \"ca\" in [tr]'.", line, "Parser");
+      advance();
+      return { type: "DSA_TRIE_WORDS", prefixNode, trieNode: parsePhraseOperand(line), line };
+    }
+    if (word === "order" && isIdent(next1, "of")) {
+      requireGroup("dsa", "order of ... by", line);
+      advance(); advance();
+      const graphNode = withStopWords(["from"], () => parsePhraseOperand(line));
+      expectIdent("from", "Expected 'from' in 'order of [g] from \"a\" by breadth first'.", line);
+      const startNode = withStopWords(["by"], () => parsePhraseOperand(line));
+      expectIdent("by", "Expected 'by' in 'order of [g] from \"a\" by breadth first'.", line);
+      let order: "bfs" | "dfs" = "bfs";
+      if (isIdent(peek(), "breadth") && isIdent(peek(1), "first")) { advance(); advance(); order = "bfs"; }
+      else if (isIdent(peek(), "depth") && isIdent(peek(1), "first")) { advance(); advance(); order = "dfs"; }
+      else throw new LanguageError("Expected 'breadth first' or 'depth first'.", line, "Parser");
+      return { type: "DSA_TRAVERSAL", order, graphNode, startNode, line };
+    }
+    if (word === "shortest" && isIdent(next1, "path") && isIdent(peek(2), "from")) {
+      requireGroup("dsa", "shortest path from", line);
+      advance(); advance(); advance();
+      const fromNode = withStopWords(["to"], () => parsePhraseOperand(line));
+      expectIdent("to", "Expected 'to' in 'shortest path from \"a\" to \"b\" in [g]'.", line);
+      const toNode = withStopWords(["in"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'shortest path ... in [g]'.", line, "Parser");
+      advance();
+      return { type: "DSA_PATH", mode: "path", fromNode, toNode, graphNode: parsePhraseOperand(line), line };
+    }
+    if (word === "distance" && isIdent(next1, "from")) {
+      requireGroup("dsa", "distance from", line);
+      advance(); advance();
+      const fromNode = withStopWords(["to"], () => parsePhraseOperand(line));
+      expectIdent("to", "Expected 'to' in 'distance from \"a\" to \"b\" in [g]'.", line);
+      const toNode = withStopWords(["in"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'distance ... in [g]'.", line, "Parser");
+      advance();
+      return { type: "DSA_PATH", mode: "distance", fromNode, toNode, graphNode: parsePhraseOperand(line), line };
+    }
+    if (word === "binary" && isIdent(next1, "search") && peek(2)?.type === "FOR") {
+      requireGroup("dsa", "binary search for", line);
+      advance(); advance(); advance();
+      const needle = withStopWords(["in"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'binary search for 5 in [sorted]'.", line, "Parser");
+      advance();
+      return { type: "ALGO_BINARY_SEARCH", needle, listNode: parsePhraseOperand(line), line };
+    }
+    if (word === "longest" && isIdent(next1, "common") && isIdent(peek(2), "subsequence") && isIdent(peek(3), "of")) {
+      requireGroup("dsa", "longest common subsequence of", line);
+      advance(); advance(); advance(); advance();
+      const a = withStopWords(["and"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "AND") throw new LanguageError("Expected 'and' in 'longest common subsequence of [a] and [b]'.", line, "Parser");
+      advance();
+      return { type: "ALGO_SEQ_PAIR", op: "lcs", a, b: parsePhraseOperand(line), line };
+    }
+    if (word === "edit" && isIdent(next1, "distance") && isIdent(peek(2), "between")) {
+      requireGroup("dsa", "edit distance between", line);
+      advance(); advance(); advance();
+      const a = withStopWords(["and"], () => parsePhraseOperand(line));
+      if (!peek() || peek()!.type !== "AND") throw new LanguageError("Expected 'and' in 'edit distance between [a] and [b]'.", line, "Parser");
+      advance();
+      return { type: "ALGO_SEQ_PAIR", op: "editDistance", a, b: parsePhraseOperand(line), line };
+    }
+    if (word === "longest" && isIdent(next1, "increasing") && isIdent(peek(2), "run") && peek(3)?.type === "IN") {
+      requireGroup("dsa", "longest increasing run in", line);
+      advance(); advance(); advance(); advance();
+      return { type: "ALGO_LIST", op: "lis", target: parsePhraseOperand(line), line };
+    }
+    if (word === "prefix" && isIdent(next1, "sums") && isIdent(peek(2), "of")) {
+      requireGroup("dsa", "prefix sums of", line);
+      advance(); advance(); advance();
+      return { type: "ALGO_LIST", op: "prefixSums", target: parsePhraseOperand(line), line };
+    }
+    if (word === "maximum" && isIdent(next1, "subarray") && isIdent(peek(2), "sum") && isIdent(peek(3), "of")) {
+      requireGroup("dsa", "maximum subarray sum of", line);
+      advance(); advance(); advance(); advance();
+      return { type: "ALGO_LIST", op: "maxSubarray", target: parsePhraseOperand(line), line };
+    }
+    if (word === "count" && isIdent(next1, "ways") && isIdent(peek(2), "to") && isIdent(peek(3), "make")) {
+      requireGroup("dsa", "count ways to make", line);
+      advance(); advance(); advance(); advance();
+      const targetNode = withStopWords(["from"], () => parsePhraseOperand(line));
+      expectIdent("from", "Expected 'from' in 'count ways to make [target] from [coins]'.", line);
+      return { type: "ALGO_COIN_WAYS", targetNode, coinsNode: parsePhraseOperand(line), line };
+    }
 
     // Phase 2 (v14): Data & Tables expressions (group: data)
     if (word === "load" && isIdent(next1, "sample")) {
@@ -3745,6 +4121,87 @@ export function parse(tokens: Token[]): StmtNode[] {
     }
 
     // add every item of [b] to [a]  |  add x to [target] [at i]  |  add n of x to [target] [at i]  |  add "key" as val to [dict]
+    if (!isVarLike && firstWord === "cached") {
+      if (!activeGroups.has("dsa")) throw new LanguageError("'cached' needs: use dsa", lineNumber, "Parser");
+      advance();
+      const fnNode = parseFunctionDef();
+      if (fnNode.type === "FUNC_DEF") fnNode.cached = true;
+      return fnNode;
+    }
+    if (!isVarLike && firstWord === "clear" && isIdent(peek(1), "cache")) {
+      if (!activeGroups.has("dsa")) throw new LanguageError("'clear cache' needs: use dsa", lineNumber, "Parser");
+      advance(); advance();
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "CLEAR_CACHE", line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "push") {
+      if (!activeGroups.has("dsa")) throw new LanguageError("'push' needs: use dsa", lineNumber, "Parser");
+      advance();
+      if (isIdent(peek(), "front") || isIdent(peek(), "back")) {
+        const side = String(advance().value);
+        const valueNode = withStopWords(["onto"], () => parsePhraseOperand(lineNumber));
+        expectIdent("onto", `Expected 'onto' in 'push ${side} ... onto [d]'.`, lineNumber);
+        const target = parsePhraseTarget(lineNumber);
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "DSA_PUSH", op: side === "front" ? "pushFront" : "pushBack", valueNode, target, line: lineNumber };
+      }
+      const valueNode = withStopWords(["onto"], () => parsePhraseOperand(lineNumber));
+      expectIdent("onto", "Expected 'onto' in 'push 5 onto [s]'.", lineNumber);
+      const target = parsePhraseTarget(lineNumber);
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "DSA_PUSH", op: "pushStack", valueNode, target, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "enqueue") {
+      if (!activeGroups.has("dsa")) throw new LanguageError("'enqueue' needs: use dsa", lineNumber, "Parser");
+      advance();
+      const valueNode = withStopWords(["into"], () => parsePhraseOperand(lineNumber));
+      expectIdent("into", "Expected 'into' in 'enqueue 5 into [q]'.", lineNumber);
+      const target = parsePhraseTarget(lineNumber);
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "DSA_PUSH", op: "enqueue", valueNode, target, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "connect") {
+      if (!activeGroups.has("dsa")) throw new LanguageError("'connect' needs: use dsa", lineNumber, "Parser");
+      advance();
+      const aNode = withStopWords(["to"], () => parsePhraseOperand(lineNumber));
+      expectIdent("to", "Expected 'to' in 'connect \"a\" to \"b\" in [g]'.", lineNumber);
+      const bNode = withStopWords(["in"], () => parsePhraseOperand(lineNumber));
+      if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'connect \"a\" to \"b\" in [g]'.", lineNumber, "Parser");
+      advance();
+      const graphNode = withStopWords(["with"], () => parsePhraseTarget(lineNumber));
+      let weightNode: ExprNode | null = null;
+      if (isIdent(peek(), "with") && isIdent(peek(1), "weight")) {
+        advance(); advance();
+        weightNode = parsePhraseOperand(lineNumber);
+      }
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "DSA_GRAPH_EDGE", mode: "connect", aNode, bNode, graphNode, weightNode, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "disconnect") {
+      if (!activeGroups.has("dsa")) throw new LanguageError("'disconnect' needs: use dsa", lineNumber, "Parser");
+      advance();
+      const aNode = withStopWords(["from"], () => parsePhraseOperand(lineNumber));
+      expectIdent("from", "Expected 'from' in 'disconnect \"a\" from \"b\" in [g]'.", lineNumber);
+      const bNode = withStopWords(["in"], () => parsePhraseOperand(lineNumber));
+      if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'disconnect \"a\" from \"b\" in [g]'.", lineNumber, "Parser");
+      advance();
+      const graphNode = parsePhraseTarget(lineNumber);
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "DSA_GRAPH_EDGE", mode: "disconnect", aNode, bNode, graphNode, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "join") {
+      if (!activeGroups.has("dsa")) throw new LanguageError("'join ... and ... in' needs: use dsa", lineNumber, "Parser");
+      advance();
+      const aNode = withStopWords(["and"], () => parsePhraseOperand(lineNumber));
+      if (!peek() || peek()!.type !== "AND") throw new LanguageError("Expected 'and' in 'join 1 and 2 in [u]'.", lineNumber, "Parser");
+      advance();
+      const bNode = withStopWords(["in"], () => parsePhraseOperand(lineNumber));
+      if (!peek() || peek()!.type !== "IN") throw new LanguageError("Expected 'in' in 'join 1 and 2 in [u]'.", lineNumber, "Parser");
+      advance();
+      const ufNode = parsePhraseTarget(lineNumber);
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "DSA_UF_JOIN", aNode, bNode, ufNode, line: lineNumber };
+    }
     if (!isVarLike && firstWord === "add" && isIdent(peek(1), "row")) {
       if (!activeGroups.has("data")) {
         throw new LanguageError("'add row' needs: use data", lineNumber, "Parser");
@@ -3781,7 +4238,16 @@ export function parse(tokens: Token[]): StmtNode[] {
       advance();
       let countNode: ExprNode | null = null;
       let asValueNode: ExprNode | null = null;
-      let valueNode = withStopWords(["of", "as", "to"], () => parsePhraseOperand(lineNumber));
+      let valueNode = withStopWords(["of", "as", "to", "with"], () => parsePhraseOperand(lineNumber));
+      if (isIdent(peek(), "with") && isIdent(peek(1), "priority")) {
+        if (!activeGroups.has("dsa")) throw new LanguageError("'with priority' needs: use dsa", lineNumber, "Parser");
+        advance(); advance();
+        const priorityNode = withStopWords(["to"], () => parsePhraseOperand(lineNumber));
+        expectIdent("to", "Expected 'to' in 'add \"task\" with priority 2 to [h]'.", lineNumber);
+        const target = parsePhraseTarget(lineNumber);
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "DSA_HEAP_ADD", valueNode, priorityNode, target, line: lineNumber };
+      }
       if (isIdent(peek(), "as")) {
         advance();
         asValueNode = withStopWords(["to"], () => parsePhraseOperand(lineNumber));

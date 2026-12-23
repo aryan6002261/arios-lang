@@ -29,7 +29,12 @@
           Examples:
         </label>
         <select id="example-select" class="form-select form-select-sm example-select">
-          <optgroup label="Working Examples (Arios v14)">
+          <optgroup label="Working Examples (Arios v15)">
+            <option value="graphShortestPathDemo">Graph Shortest-Path &amp; MST Demo (v15)</option>
+            <option value="bracketCheckerDemo">Stack-Based Bracket Checker (v15)</option>
+            <option value="v15MathDemo">v15 BigInt Math, Stats &amp; Matrices</option>
+            <option value="v15TextDemo">v15 Regex, JSON &amp; Dates</option>
+            <option value="v15DsaDemo">v15 Data Structures, Trie, UF &amp; cached</option>
             <option value="csvChartsDemo">CSV &amp; Sample Analysis with Charts (v14)</option>
             <option value="v14TablesDemo">v14 Tables: filter, describe, sort, missing</option>
             <option value="v14ChartsDemo">v14 Pure SVG Charts (all 6 types + heatmap)</option>
@@ -135,6 +140,12 @@
             <option value="errMissingDo">Fail: missing 'do' in loop</option>
             <option value="errMissingThen">Fail: missing 'then' in if</option>
             <option value="errAssignInCond">Fail: '=' instead of '=='</option>
+            <option value="errMathNeedsUse">Fail: 'sin of' needs use math</option>
+            <option value="errTextNeedsUse">Fail: 'parse json' needs use text</option>
+            <option value="errDsaNeedsUse">Fail: 'new stack' needs use dsa</option>
+            <option value="errSingularMatrix">Fail: singular matrix inverse</option>
+            <option value="errUnsafeRegex">Fail: unsafe nested regex</option>
+            <option value="errEmptyStackPop">Fail: popping empty stack</option>
             <option value="errDataNeedsUse">Fail: 'load sample' needs use data</option>
             <option value="errChartsNeedsUse">Fail: 'piechart' needs use charts</option>
             <option value="errUnknownSample">Fail: unknown sample dataset</option>
@@ -248,6 +259,9 @@
           </div>
           <div class="card-body output-panel flex-grow-1" id="output-area" aria-live="polite">
             <p class="output-placeholder small mb-0">Program output and input prompts appear here.</p>
+          </div>
+          <div id="run-stats" class="card-footer bg-body-tertiary small text-body-secondary">
+            Steps used: 0 &middot; Time taken: 0 ms
           </div>
         </section>
       </div>
@@ -433,7 +447,7 @@
                     <code>self</code>, <code>this</code>, <code>extends</code>, and <code>super</code> unreserved.</td>
                 </tr>
                 <tr>
-                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v14</span></td>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v14</span></td>
                   <td class="pe-3"><strong>Phase 2 — Data, Tables, CSV &amp; SVG Charts:</strong> optional keyword
                     groups <code>data</code> and <code>charts</code> (words stay free as variables until
                     <code>use data</code> / <code>use charts</code>). Added <code>table</code> type, built-in samples
@@ -450,6 +464,26 @@
                     <code>box plot</code>, <code>heatmap</code>) with <code>titled</code> / <code>x label</code> /
                     <code>y label</code> / <code>colored</code>, fast 10,000-point downsampling, and
                     <strong>Download image</strong> export. Added 2 tutorial lessons (38 total).</td>
+                </tr>
+                <tr>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v15</span></td>
+                  <td class="pe-3"><strong>Phase 3 — Math, Text &amp; Data Structures:</strong> optional keyword
+                    groups <code>math</code>, <code>text</code>, and <code>dsa</code>. Exact <strong>BigInt</strong>
+                    integer math (10,000-digit limit; exact <code>factorial of 30</code>), trig/inverse trig
+                    (radians &amp; <code>degrees</code>), <code>e</code>, <code>power</code>, <code>root</code>,
+                    stats (<code>mean</code>, <code>mode</code>, <code>variance</code>,
+                    <code>standard deviation</code>, <code>percentile</code>, <code>correlation</code>,
+                    <code>normalize</code>, <code>linear fit</code>), combinatorics, <code>prime factors</code>,
+                    <code>nth fibonacci</code>, <code>primes up to</code>, and matrices (<code>matrix multiply</code>,
+                    <code>determinant</code>, <code>inverse</code>, <code>dot product</code>,
+                    <code>identity matrix</code>). Text: safe regex, JSON (<code>parse json</code> /
+                    <code>as json</code>), and dates. Data structures: O(1) <code>stack</code>, <code>queue</code>,
+                    <code>deque</code>; O(log n) min/max <code>heap</code> (with optional priority);
+                    <code>linked list</code>; weighted/directed <code>graph</code>; BST <code>tree</code>;
+                    <code>trie</code>; and nearly O(1) <code>union-find</code>. Algorithms with
+                    <strong>Practice Mode</strong> guard, <code>cached</code> memoization + <code>clear cache</code>,
+                    <strong>Steps used &amp; Time taken</strong> footer under Output, and 3 new tutorial lessons (41
+                    total) including <em>Which structure should I use?</em>.</td>
                 </tr>
               </tbody>
             </table>

@@ -1,4 +1,6 @@
+import { dsaLength, dsaTypeName, formatDsaValue, linkedListToArray, queueToArray, dequeToArray, treeSearch, trieFindNode, type DsaData } from "./dsaUtils.js";
 import { LanguageError } from "./errors.js";
+import { checkBigIntSize } from "./mathTextUtils.js";
 import { formatTableText } from "./tableUtils.js";
 import type { DeclaredType, DictEntry, FunctionValueData, GeneratorState, RuntimeValue, TableData, TimerState } from "./types.js";
 
@@ -29,6 +31,7 @@ export const BOOL_MODE = {
     if (val.type === "set") return val.value.length > 0;
     if (val.type === "dict") return val.value.length > 0;
     if (val.type === "table") return val.value.rows.length > 0;
+    if (val.type === "dsa") return dsaLength(val.value) > 0;
     if (val.type === "bool") return val.value;
     return false;
   },
@@ -74,14 +77,16 @@ export function hashableKey(val: RuntimeValue, label: string, line: number): str
 export function formatRuntimeValue(
   val: {
     type: RuntimeValue["type"];
-    value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | TableData | FunctionValueData | GeneratorState | TimerState;
+    value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | TableData | DsaData | FunctionValueData | GeneratorState | TimerState;
     displayValue?: string;
   },
   inContainer = false,
   seen: Set<object> = new Set(),
 ): string {
   if (val.type === "nothing") return "nothing";
+  if (val.type === "int" && typeof val.displayValue === "string") return val.displayValue;
   if (val.type === "table") return formatTableText(val.value as TableData);
+  if (val.type === "dsa") return formatDsaValue(val.value as DsaData);
   if (val.type === "function") return val.displayValue ?? `<function ${(val.value as FunctionValueData).name}>`;
   if (val.type === "generator") return `<generator #${(val.value as GeneratorState).id}>`;
   if (val.type === "timer") return `<timer #${(val.value as TimerState).id}>`;
@@ -121,11 +126,12 @@ export function formatRuntimeValue(
 
 export function formatDisplayValue(
   dataType: RuntimeValue["type"],
-  value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | TableData | FunctionValueData | GeneratorState | TimerState,
+  value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | TableData | DsaData | FunctionValueData | GeneratorState | TimerState,
   raw?: string,
 ): string {
   if (dataType === "nothing") return "nothing";
   if (dataType === "table") return formatTableText(value as TableData);
+  if (dataType === "dsa") return formatDsaValue(value as DsaData);
   if (dataType === "function") return `<function ${(value as FunctionValueData).name}>`;
   if (dataType === "generator") return `<generator #${(value as GeneratorState).id}>`;
   if (dataType === "timer") return `<timer #${(value as TimerState).id}>`;
@@ -178,7 +184,8 @@ export function cloneValue(val: RuntimeValue): RuntimeValue {
   if (val.type === "set") return { type: "set", value: val.value, keys: val.keys, displayValue: formatRuntimeValue(val) };
   if (val.type === "dict") return { type: "dict", value: val.value, displayValue: formatRuntimeValue(val) };
   if (val.type === "table") return { type: "table", value: val.value, displayValue: formatTableText(val.value) };
-  if (val.type === "int") return { type: "int", value: val.value, displayValue: val.displayValue };
+  if (val.type === "dsa") return { type: "dsa", value: val.value, displayValue: formatDsaValue(val.value) };
+  if (val.type === "int") return { type: "int", value: val.value, big: val.big, displayValue: val.displayValue };
   if (val.type === "float") return { type: "float", value: val.value, displayValue: val.displayValue };
   if (val.type === "str") return { type: "str", value: val.value, displayValue: val.displayValue };
   return { type: "bool", value: val.value, displayValue: val.displayValue };
@@ -295,6 +302,9 @@ export function valuesEqual(left: RuntimeValue, right: RuntimeValue, seen: Set<o
       r.every((cell, ci) => valuesEqual(cell, right.value.rows[ri][ci], seen)),
     );
   }
+  if (left.type === "int" && right.type === "int" && (left.big !== undefined || right.big !== undefined)) {
+    return (left.big ?? BigInt(left.value)) === (right.big ?? BigInt(right.value));
+  }
   if (isNumeric(left) && isNumeric(right)) return left.value === right.value;
   return left.type === right.type && left.value === right.value;
 }
@@ -316,6 +326,23 @@ export function comparePair(op: string, left: RuntimeValue, right: RuntimeValue,
       else {
         const kk = hashableKey(left, "Dictionary key", line);
         found = right.value.some((e) => e.keyKey === kk);
+      }
+    } else if (right.type === "dsa") {
+      const d = right.value;
+      if (d.kind === "stack") found = d.items.some((x) => valuesEqual(left, x));
+      else if (d.kind === "queue") found = queueToArray(d).some((x) => valuesEqual(left, x));
+      else if (d.kind === "deque") found = dequeToArray(d).some((x) => valuesEqual(left, x));
+      else if (d.kind === "linkedList") found = linkedListToArray(d).some((x) => valuesEqual(left, x));
+      else if (d.kind === "minHeap" || d.kind === "maxHeap") found = d.entries.some((e) => valuesEqual(left, e.value));
+      else if (d.kind === "tree") found = treeSearch(d, left);
+      else if (d.kind === "trie") {
+        if (left.type !== "str") throw new LanguageError("'in' on a trie requires text.", line, "Evaluator");
+        const n = trieFindNode(d, left.value);
+        found = Boolean(n && n.isEnd);
+      } else if (d.kind === "graph" || d.kind === "directedGraph") {
+        found = Array.from(d.nodeValues.values()).some((nv) => valuesEqual(left, nv));
+      } else {
+        throw new LanguageError("'in' is not supported on union-find groups. Use '1 and 2 same group in [u]'.", line, "Evaluator");
       }
     } else if (right.type === "str") {
       if (left.type !== "str") {
@@ -445,6 +472,42 @@ export function applyBinaryOp(op: string, left: RuntimeValue, right: RuntimeValu
   }
 
   const resultType: "int" | "float" = left.type === "float" || right.type === "float" ? "float" : "int";
+
+  // Exact BigInt integer arithmetic when operands carry BigInt or may overflow safe JS integers
+  if (resultType === "int" && left.type === "int" && right.type === "int") {
+    const useBig =
+      left.big !== undefined ||
+      right.big !== undefined ||
+      op === "**" ||
+      Math.abs(left.value) > 1e12 ||
+      Math.abs(right.value) > 1e12;
+    if (useBig && (op === "+" || op === "-" || op === "*" || op === "//" || op === "%" || (op === "**" && right.value >= 0))) {
+      const a = left.big ?? BigInt(left.value);
+      const b = right.big ?? BigInt(right.value);
+      if ((op === "//" || op === "%") && b === 0n) {
+        throw new LanguageError("Cannot divide by zero.", line, "Evaluator");
+      }
+      let out = 0n;
+      if (op === "+") out = a + b;
+      else if (op === "-") out = a - b;
+      else if (op === "*") out = a * b;
+      else if (op === "//") {
+        out = a / b;
+        if ((a < 0n) !== (b < 0n) && a % b !== 0n) out -= 1n;
+      } else if (op === "%") {
+        out = ((a % b) + b) % b;
+      } else if (op === "**") {
+        const expBig = right.big ?? BigInt(right.value);
+        if (expBig > 5000n && a !== 0n && a !== 1n && a !== -1n) {
+          throw new LanguageError("Integer exponent result exceeds 10000 digits.", line, "Evaluator");
+        }
+        out = a ** expBig;
+      }
+      checkBigIntSize(out, line);
+      const safe = out >= BigInt(Number.MIN_SAFE_INTEGER) && out <= BigInt(Number.MAX_SAFE_INTEGER);
+      return { type: "int", value: Number(out), big: safe ? undefined : out, displayValue: out.toString() };
+    }
+  }
 
   if (op === "+") {
     const value = left.value + right.value;
@@ -687,6 +750,7 @@ export function typeNameOf(val: RuntimeValue): string {
   if (val.type === "set") return "set";
   if (val.type === "dict") return "dictionary";
   if (val.type === "table") return "table";
+  if (val.type === "dsa") return dsaTypeName(val.value);
   if (val.type === "function") return "function";
   if (val.type === "generator") return "generator";
   if (val.type === "timer") return "timer";
@@ -772,8 +836,12 @@ export function callSimpleBuiltin(name: string, args: RuntimeValue[], line: numb
   if (name === "len") {
     if (args.length !== 1) throw new LanguageError(`len() expects 1 argument, but got ${args.length}.`, line, "Evaluator");
     const val = args[0];
+    if (val.type === "dsa") {
+      const n = dsaLength(val.value);
+      return { type: "int", value: n, displayValue: String(n) };
+    }
     if (val.type !== "list" && val.type !== "str" && val.type !== "set" && val.type !== "dict") {
-      throw new LanguageError(`len() only works on lists, strings, sets, and dictionaries (got '${val.type}').`, line, "Evaluator");
+      throw new LanguageError(`len() only works on lists, strings, sets, dictionaries, and data structures (got '${val.type}').`, line, "Evaluator");
     }
     return { type: "int", value: val.value.length, displayValue: String(val.value.length) };
   }

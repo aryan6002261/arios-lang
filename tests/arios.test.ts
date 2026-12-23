@@ -1355,3 +1355,123 @@ show [xs] and [ys] as scatter plot titled "Big10k"
     expect((await run("use charts\nshow [[]] as bar graph")).error?.message).toMatch(/empty/i);
   });
 });
+
+describe("Arios v15 (Phase 3): Math, Text, DSA & Practice Mode", () => {
+  it("gates math, text, and dsa keywords behind 'use' and supports exact BigInt math, stats, and matrices", async () => {
+    expect((await run("x = sin of 90 degrees")).error?.message).toMatch(/needs: use math/i);
+    expect((await run('d = parse json "{}"')).error?.message).toMatch(/needs: use text/i);
+    expect((await run("s = new stack")).error?.message).toMatch(/needs: use dsa/i);
+
+    const r = await run(`
+use math
+print(factorial of 30)
+print(round [sin of 90 degrees] to 2 places, round [cos of 0] to 2 places, round [e] to 2 places)
+print(power 2 to 5, root 3 of 27)
+nums = [2, 4, 4, 4, 5, 5, 7, 9]
+print(mean of [nums], mode of [nums], round [standard deviation of [nums]] to 2 places, percentile 50 of [nums])
+print(linear fit of [[1, 2, 3]] and [[2, 4, 6]], round [correlation of [[1, 2, 3]] and [[2, 4, 6]]] to 2 places)
+print(length of [permutations of [[1, 2, 3]]], length of [combinations of [[1, 2, 3]] taken 2], length of [subsets of [[1, 2]]])
+print(prime factors of 60, nth fibonacci 10, primes up to 10)
+print(dot product of [[1, 2]] and [[3, 4]], determinant of [[[1, 2], [3, 4]]], identity matrix of size 2)
+print(matrix multiply [[[1, 2], [3, 4]]] by [[[5, 6], [7, 8]]])
+print(inverse of [[[1, 2], [3, 4]]])
+`);
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output[0]).toBe("265252859812191058636308480000000");
+    expect(r.output[1]).toBe("1.0 1.0 2.72");
+    expect(r.output[2]).toBe("32 3");
+    expect(r.output[3]).toBe("5 4 2.0 4.5");
+    expect(r.output[5]).toBe("6 3 4");
+    expect(r.output[6]).toBe("[2, 2, 3, 5] 55 [2, 3, 5, 7]");
+    expect(r.output[7]).toBe("11 -2 [[1, 0], [0, 1]]");
+    expect(r.output[8]).toBe("[[19, 22], [43, 50]]");
+    expect(r.output[9]).toBe("[[-2, 1], [1.5, -0.5]]");
+
+    expect((await run("use math\nx = inverse of [[[1, 2], [2, 4]]]")).error?.message).toMatch(/singular/i);
+  });
+
+  it("supports regex, JSON, and date operations", async () => {
+    const r = await run(`
+use text
+print(matches "[0-9]+" in "abc123", find all matches of "[0-9]+" in "a1b22c3", replace pattern "a+" with "X" in "baaa!")
+d = parse json "{\\"name\\": \\"Arios\\", \\"nums\\": [1, 2]}"
+print(d["name"], [d] as json)
+dt = date of "2026-12-20"
+print(days between [dt] and "2026-12-25", format [add 3 days to [dt]] as "day/month/year")
+`);
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output).toEqual([
+      '1 ["1", "22", "3"] bX!',
+      'Arios {"name":"Arios","nums":[1,2]}',
+      "5 23/12/2026",
+    ]);
+
+    expect((await run('use text\nhit = matches "(a+)+b" in "aaa"')).error?.message).toMatch(/Unsafe nested quantifier/i);
+  });
+
+  it("supports all data structures, algorithms, cached memoization, Practice Mode, and speed metrics", async () => {
+    const r = await run(`
+use dsa
+st = new stack
+push 10 onto [st]; push 20 onto [st]
+print(type of [st], top of [st], pop from [st], length of [st])
+q = new queue
+enqueue "a" into [q]; enqueue "b" into [q]
+print(front of [q], dequeue from [q], length of [q])
+dq = new deque
+push front 1 onto [dq]; push back 2 onto [dq]
+print(pop back from [dq], pop front from [dq])
+h = new min heap
+add "low" with priority 10 to [h]; add "hi" with priority 1 to [h]
+print(peek smallest of [h], take smallest from [h])
+ll = new linked list
+add 1 to [ll]; add 2 to [ll]; add 3 to [ll]
+reverse [ll]
+print(middle of [ll], has loop [ll], length of [ll])
+tr = new tree
+add 5 to [tr]; add 2 to [tr]; add 8 to [tr]
+print(inorder of [tr], search 2 in [tr], height of [tr], smallest of [tr], largest of [tr])
+wordTrie = new trie
+add "cat" to [wordTrie]; add "car" to [wordTrie]
+print([wordTrie] has "cat", [wordTrie] has prefix "ca", words with prefix "ca" in [wordTrie])
+uf = new groups of 4
+join 1 and 2 in [uf]
+print(1 and 2 same group in [uf], group count of [uf])
+g = new graph
+connect "a" to "b" in [g] with weight 2
+connect "b" to "c" in [g] with weight 3
+connect "a" to "c" in [g] with weight 10
+print(shortest path from "a" to "c" in [g], distance from "a" to "c" in [g])
+print(binary search for 5 in [[1, 3, 5, 7]], edit distance between "kitten" and "sitting", longest common subsequence of "abcde" and "ace")
+print(longest increasing run in [[10, 9, 2, 5, 3, 7, 101]], prefix sums of [[1, 2, 3]], maximum subarray sum of [[-2, 1, -3, 4, -1, 2, 1, -5, 4]], count ways to make 5 from [[1, 2, 5]])
+cached fib(k) = { if k <= 1 then return k else return fib(k - 1) + fib(k - 2) }
+print(fib(25))
+clear cache
+`);
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.stepsUsed).toBeGreaterThan(0);
+    expect(r.elapsedMs).toBeGreaterThanOrEqual(0);
+    expect(r.output).toContain("stack 20 20 1");
+    expect(r.output).toContain("a a 1");
+    expect(r.output).toContain("2 1");
+    expect(r.output).toContain("hi hi");
+    expect(r.output).toContain("2 0 3");
+    expect(r.output).toContain("[2, 5, 8] 1 2 2 8");
+    expect(r.output).toContain('1 1 ["cat", "car"]');
+    expect(r.output).toContain("1 3");
+    expect(r.output).toContain('["a", "b", "c"] 5');
+    expect(r.output).toContain("3 3 ace");
+    expect(r.output).toContain("[2, 3, 7, 101] [1, 3, 6] 6 4");
+    expect(r.output).toContain("75025");
+
+    // Practice Mode blocks solver keywords while keeping basic structures allowed
+    const pmAllowed = await run("use dsa\ns = new stack\npush 5 onto [s]\nprint(pop from [s])", { practiceMode: true });
+    expect(pmAllowed.ok, pmAllowed.error?.message).toBe(true);
+    const pmBlocked = await run('use dsa\ng = new graph\nconnect "a" to "b" in [g]\nprint(shortest path from "a" to "b" in [g])', { practiceMode: true });
+    expect(pmBlocked.ok).toBe(false);
+    expect(pmBlocked.error?.message).toMatch(/Practice Mode/i);
+    const pmFib = await run("use math\nprint(nth fibonacci 10)", { practiceMode: true });
+    expect(pmFib.ok).toBe(false);
+    expect(pmFib.error?.message).toMatch(/Practice Mode/i);
+  });
+});

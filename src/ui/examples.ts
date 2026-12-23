@@ -1,4 +1,83 @@
 export const EXAMPLES: Record<string, string> = {
+  graphShortestPathDemo: `use dsa
+g = new graph
+connect "A" to "B" in [g] with weight 4
+connect "A" to "C" in [g] with weight 2
+connect "C" to "B" in [g] with weight 1
+connect "B" to "D" in [g] with weight 5
+connect "C" to "D" in [g] with weight 8
+put BFS: [order of [g] from "A" by breadth first]
+put DFS: [order of [g] from "A" by depth first]
+put Shortest path: [shortest path from "A" to "D" in [g]]
+put Distance: [distance from "A" to "D" in [g]]
+put MST: [minimum spanning tree of [g]]`,
+
+  bracketCheckerDemo: `use dsa
+isBalanced(expr) = {
+    st = new stack
+    matchMap = {")": "(", "]": "[", "}": "{"}
+    for each ch in [expr] do {
+        if ch in ["(", "[", "{"] then {
+            push [ch] onto [st]
+        } else if ch in [matchMap] then {
+            if empty [st] then return 0
+            opened = pop from [st]
+            if opened != matchMap[ch] then return 0
+        }
+    }
+    return empty [st]
+}
+print(isBalanced("({[]})"), isBalanced("([)]"), isBalanced("((a+b))"))`,
+
+  v15MathDemo: `use math
+put 30! exact: [factorial of 30]
+put sin 90 deg: [round [sin of 90 degrees] to 2 places], e: [round [e] to 3 places]
+put cube root 27: [root 3 of 27], power: [power 2 to 8]
+nums = [2, 4, 4, 4, 5, 5, 7, 9]
+put mean: [mean of [nums]], mode: [mode of [nums]], stddev: [round [standard deviation of [nums]] to 2 places]
+put fit: [linear fit of [[1, 2, 3]] and [[2, 4, 6]]]
+put primes <= 20: [primes up to 20], factors 60: [prime factors of 60]
+a = [[1, 2], [3, 4]]
+b = [[5, 6], [7, 8]]
+put matmul: [matrix multiply [a] by [b]], det: [determinant of [a]]
+put inv: [inverse of [a]]`,
+
+  v15TextDemo: `use text
+sample = "Order #102 and #205 placed on 2026-12-20"
+print(matches "#[0-9]+" in [sample])
+print(find all matches of "#[0-9]+" in [sample])
+print(replace pattern "#[0-9]+" with "#XXX" in [sample])
+obj = parse json "{\\"city\\": \\"Delhi\\", \\"temp\\": 24}"
+print(obj["city"], [obj] as json)
+startDay = date of "2026-12-20"
+laterDay = add 5 days to [startDay]
+print(laterDay, days between [startDay] and [laterDay], format [laterDay] as "day/month/year")`,
+
+  v15DsaDemo: `use dsa
+q = new queue
+enqueue "first" into [q]
+enqueue "second" into [q]
+print(front of [q], dequeue from [q], length of [q])
+h = new min heap
+add "low" with priority 10 to [h]
+add "urgent" with priority 1 to [h]
+print(take smallest from [h])
+t = new tree
+add 5 to [t]; add 2 to [t]; add 8 to [t]
+print(inorder of [t], search 8 in [t], height of [t])
+tr = new trie
+add "cat" to [tr]; add "car" to [tr]; add "dog" to [tr]
+print([tr] has "cat", [tr] has prefix "ca", words with prefix "ca" in [tr])
+uf = new groups of 5
+join 1 and 2 in [uf]; join 2 and 3 in [uf]
+print(1 and 3 same group in [uf], group count of [uf])
+cached fib(k) = {
+    if k <= 1 then return k
+    return fib(k - 1) + fib(k - 2)
+}
+print(fib(25))
+print(binary search for 7 in [[1, 3, 5, 7, 9]], longest common subsequence of "abcde" and "ace")`,
+
   csvChartsDemo: `use data, charts
 t = load sample "grades"
 show [t] as table
@@ -782,6 +861,29 @@ yield 5`,
 
   errRaiseError: `<-- Fail: uncaught raise stops with line number -->
 raise "something went wrong"`,
+
+  errMathNeedsUse: `<-- Fail: math group keyword used without 'use math' -->
+x = sin of 90 degrees`,
+
+  errTextNeedsUse: `<-- Fail: text group keyword used without 'use text' -->
+d = parse json "{}"`,
+
+  errDsaNeedsUse: `<-- Fail: dsa group keyword used without 'use dsa' -->
+s = new stack`,
+
+  errSingularMatrix: `<-- Fail: singular matrix has no inverse -->
+use math
+m = [[1, 2], [2, 4]]
+inv = inverse of [m]`,
+
+  errUnsafeRegex: `<-- Fail: nested quantifier regex rejected -->
+use text
+hit = matches "(a+)+b" in "aaaa"`,
+
+  errEmptyStackPop: `<-- Fail: popping from an empty stack -->
+use dsa
+s = new stack
+x = pop from [s]`,
 
   errDataNeedsUse: `<-- Fail: data group keyword used without 'use data' -->
 t = load sample "cities"`,

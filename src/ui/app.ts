@@ -47,6 +47,7 @@ const stepContinueBtn = byId<HTMLButtonElement>("step-continue-btn");
 const sharedNotice = byId<HTMLElement>("shared-notice");
 const exampleSelect = byId<HTMLSelectElement>("example-select");
 const outputArea = byId<HTMLElement>("output-area");
+const runStats = document.getElementById("run-stats");
 const runnerBadge = byId<HTMLElement>("runner-badge");
 const autosaveStatus = byId<HTMLElement>("autosave-status");
 const errorArea = byId<HTMLElement>("error-area");
@@ -566,6 +567,13 @@ function handleRunResult(result: RunResult): void {
     renderFunctions([]);
   }
   updateLineNumbers();
+  if (runStats) {
+    const steps = result.stepsUsed ?? 0;
+    const ms = result.elapsedMs ?? 0;
+    runStats.textContent = result.ok || result.stopped
+      ? `Steps used: ${steps.toLocaleString()} · Time taken: ${ms.toFixed(2)} ms`
+      : "Steps used: 0 · Time taken: 0 ms";
+  }
   setRunningState(false, result.stopped ? "Stopped" : result.ok ? "Done" : "Error");
 }
 

@@ -477,4 +477,45 @@ show [summary] as table`,
 show {"Math": 92, "Science": 88, "Art": 95} as bar graph titled "My Grades" x label "Subject" y label "Score" colored "#38bdf8"
 show [[1, 2, 3, 4]] and [[2, 5, 4, 8]] as line graph titled "Growth"`,
   },
+  {
+    id: "math-big-int",
+    title: "BigInt Math, Stats & Matrices (v15)",
+    explanation:
+      "Turn on 'use math' for trigonometry, stats (mean, mode, variance, standard deviation, percentile, correlation, linear fit), combinatorics, primes, and matrices. Exact BigInt math works automatically so factorial of 30 never loses digits (up to 10,000 digits).",
+    code: `use math
+put 30! = [factorial of 30]
+put sin 90 deg = [round [sin of 90 degrees] to 2 places]
+put det = [determinant of [[[1, 2], [3, 4]]]]
+put primes = [primes up to 20]`,
+  },
+  {
+    id: "text-regex-json-dates",
+    title: "Regex, JSON & Dates (v15)",
+    explanation:
+      "Turn on 'use text' for regular expressions (with runaway-pattern protection), JSON conversion (parse json / [x] as json), and calendar date math (date of, days between, add N days to, format).",
+    code: `use text
+print(find all matches of "[0-9]+" in "a10 b20 c30")
+info = parse json "{\\"lang\\": \\"Arios\\", \\"v\\": 15}"
+print(info["lang"], [info] as json)
+d = date of "2026-12-20"
+print(format [add 5 days to [d]] as "year-month-day")`,
+  },
+  {
+    id: "which-structure",
+    title: "Which structure should I use? (v15)",
+    explanation:
+      "Speeds — List: index O(1), append O(1), insert front O(n), sort O(n log n). Set/Dict: lookup/add O(1) hash. Stack: push/pop O(1) LIFO. Queue/Deque: push/pop O(1) FIFO (never shifts arrays). Heap: push/pop O(log n) priority. Union-Find: join/check ~O(1). Trie: word/prefix O(word length). BST: search/add O(h). Graph: BFS/DFS O(V+E), Dijkstra O((V+E) log V). Enable them with 'use dsa'.",
+    code: `use dsa
+q = new queue
+enqueue "taskA" into [q]
+enqueue "taskB" into [q]
+print(dequeue from [q])
+h = new min heap
+add "slow" with priority 5 to [h]
+add "fast" with priority 1 to [h]
+print(take smallest from [h])
+uf = new groups of 4
+join 1 and 2 in [uf]
+print(1 and 2 same group in [uf], group count of [uf])`,
+  },
 ];

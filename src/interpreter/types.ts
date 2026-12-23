@@ -1,3 +1,5 @@
+import type { DsaData } from "./dsaUtils.js";
+
 export type ErrorStage = "Lexer" | "Parser" | "Evaluator" | "Runtime";
 
 export interface ErrorInfo {
@@ -162,11 +164,12 @@ export interface FunctionValueData {
   body: StmtNode[];
   closureScope: Scope;
   isGenerator?: boolean;
+  cached?: boolean;
   line: number;
 }
 
 export type RuntimeValue =
-  | { type: "int"; value: number; displayValue: string }
+  | { type: "int"; value: number; big?: bigint; displayValue: string }
   | { type: "float"; value: number; displayValue: string }
   | { type: "str"; value: string; displayValue: string }
   | { type: "bool"; value: boolean; displayValue: string }
@@ -175,6 +178,7 @@ export type RuntimeValue =
   | { type: "set"; value: RuntimeValue[]; keys: Set<string>; displayValue: string }
   | { type: "dict"; value: DictEntry[]; displayValue: string }
   | { type: "table"; value: TableData; displayValue: string }
+  | { type: "dsa"; value: DsaData; displayValue: string }
   | { type: "function"; value: FunctionValueData; displayValue: string }
   | { type: "generator"; value: GeneratorState; displayValue: string }
   | { type: "timer"; value: TimerState; displayValue: string };
@@ -183,7 +187,8 @@ export interface VariableCell {
   name: string;
   address: number;
   type: RuntimeValue["type"];
-  value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | TableData | FunctionValueData | GeneratorState | TimerState;
+  value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | TableData | DsaData | FunctionValueData | GeneratorState | TimerState;
+  big?: bigint;
   keys?: Set<string>;
   isConstant?: boolean;
   declaredType?: DeclaredType;
@@ -249,6 +254,7 @@ export interface EvaluateResult {
   variables: VariableSnapshot[];
   functions: FunctionSnapshot[];
   output: string[];
+  stepsUsed?: number;
 }
 
 export interface RunResult {
@@ -259,6 +265,8 @@ export interface RunResult {
   output: string[];
   error: ErrorInfo | null;
   statementCount: number;
+  elapsedMs?: number;
+  stepsUsed?: number;
 }
 
 export type CompiledPutPart =
@@ -458,6 +466,50 @@ export type ExprNode =
   | { type: "COUNT_BY"; target: ExprNode; groupColNode: ExprNode; line: number }
   | { type: "JOIN_TABLES"; left: ExprNode; right: ExprNode; onColNode: ExprNode; line: number }
   | { type: "COMBINE_ROWS"; left: ExprNode; right: ExprNode; line: number }
+  // Phase 3 (v15): Math
+  | { type: "CONST_E"; line: number }
+  | { type: "TRIG_OP"; op: "sin" | "cos" | "tan" | "arcsin" | "arccos" | "arctan"; operand: ExprNode; degrees?: boolean; line: number }
+  | { type: "POWER_TO"; base: ExprNode; exp: ExprNode; line: number }
+  | { type: "NTH_ROOT"; degree: ExprNode; value: ExprNode; line: number }
+  | { type: "STATS_OP"; op: "mean" | "mode" | "variance" | "stddev" | "normalize"; target: ExprNode; line: number }
+  | { type: "PERCENTILE_OF"; pctNode: ExprNode; target: ExprNode; line: number }
+  | { type: "PAIR_STATS_OP"; op: "correlation" | "linearFit" | "dotProduct"; a: ExprNode; b: ExprNode; line: number }
+  | { type: "PERMUTATIONS_OF"; target: ExprNode; takenNode: ExprNode | null; line: number }
+  | { type: "COMBINATIONS_OF"; target: ExprNode; takenNode: ExprNode; line: number }
+  | { type: "SUBSETS_OF"; target: ExprNode; line: number }
+  | { type: "PAIRS_FROM"; a: ExprNode; b: ExprNode; line: number }
+  | { type: "PRIME_FACTORS"; n: ExprNode; line: number }
+  | { type: "NTH_FIBONACCI"; n: ExprNode; line: number }
+  | { type: "PRIMES_UP_TO"; n: ExprNode; line: number }
+  | { type: "MATRIX_MUL"; a: ExprNode; b: ExprNode; line: number }
+  | { type: "MATRIX_UNARY"; op: "determinant" | "inverse"; target: ExprNode; line: number }
+  | { type: "IDENTITY_MATRIX"; sizeNode: ExprNode; line: number }
+  // Phase 3 (v15): Text
+  | { type: "REGEX_MATCHES"; patternNode: ExprNode; target: ExprNode; line: number }
+  | { type: "REGEX_FIND_ALL"; patternNode: ExprNode; target: ExprNode; line: number }
+  | { type: "REGEX_REPLACE"; patternNode: ExprNode; replaceNode: ExprNode; target: ExprNode; line: number }
+  | { type: "PARSE_JSON"; target: ExprNode; line: number }
+  | { type: "TO_JSON"; target: ExprNode; line: number }
+  | { type: "DATE_OF"; target: ExprNode; line: number }
+  | { type: "DAYS_BETWEEN"; a: ExprNode; b: ExprNode; line: number }
+  | { type: "ADD_DAYS_TO"; daysNode: ExprNode; dateNode: ExprNode; line: number }
+  | { type: "FORMAT_DATE"; dateNode: ExprNode; fmtNode: ExprNode; line: number }
+  // Phase 3 (v15): DSA constructors, queries & algorithms
+  | { type: "NEW_DSA"; kind: "stack" | "queue" | "deque" | "minHeap" | "maxHeap" | "linkedList" | "graph" | "directedGraph" | "tree" | "trie"; line: number }
+  | { type: "NEW_GROUPS_OF"; sizeNode: ExprNode; line: number }
+  | { type: "DSA_POP"; op: "popStack" | "dequeue" | "popFront" | "popBack" | "takeSmallest" | "takeLargest"; target: ExprNode; line: number }
+  | { type: "DSA_PEEK"; op: "topStack" | "frontQueue" | "peekSmallest" | "peekLargest" | "middleList" | "hasLoop" | "heightTree" | "inorder" | "preorder" | "postorder" | "levelOrder" | "nodesGraph" | "edgesGraph" | "groupCount" | "hasCycle" | "topoOrder" | "connectedParts" | "mst"; target: ExprNode; line: number }
+  | { type: "DSA_GRAPH_NODE_QUERY"; op: "neighbors" | "degree"; nodeVal: ExprNode; graphNode: ExprNode; line: number }
+  | { type: "DSA_SEARCH_TREE"; valNode: ExprNode; treeNode: ExprNode; line: number }
+  | { type: "DSA_TRIE_CHECK"; mode: "word" | "prefix"; trieNode: ExprNode; textNode: ExprNode; line: number }
+  | { type: "DSA_TRIE_WORDS"; prefixNode: ExprNode; trieNode: ExprNode; line: number }
+  | { type: "DSA_SAME_GROUP"; a: ExprNode; b: ExprNode; ufNode: ExprNode; line: number }
+  | { type: "DSA_TRAVERSAL"; order: "bfs" | "dfs"; graphNode: ExprNode; startNode: ExprNode; line: number }
+  | { type: "DSA_PATH"; mode: "path" | "distance"; fromNode: ExprNode; toNode: ExprNode; graphNode: ExprNode; line: number }
+  | { type: "ALGO_BINARY_SEARCH"; needle: ExprNode; listNode: ExprNode; line: number }
+  | { type: "ALGO_SEQ_PAIR"; op: "lcs" | "editDistance"; a: ExprNode; b: ExprNode; line: number }
+  | { type: "ALGO_LIST"; op: "lis" | "prefixSums" | "maxSubarray"; target: ExprNode; line: number }
+  | { type: "ALGO_COIN_WAYS"; targetNode: ExprNode; coinsNode: ExprNode; line: number }
   | { type: "CALL"; name: string; callee?: ExprNode; args: ExprNode[]; callArgs?: CallArg[]; line: number };
 
 export type MutationTargetNode = Extract<ExprNode, { type: "VAR_REF" | "INDEX" }>;
@@ -501,6 +553,7 @@ export interface FuncDefNode {
   paramSpecs?: FunctionParamSpec[];
   body: StmtNode[];
   isGenerator?: boolean;
+  cached?: boolean;
   line: number;
 }
 
@@ -539,6 +592,12 @@ export type StmtNode =
   | { type: "RENAME_COL_IN"; oldNameNode: ExprNode; newNameNode: ExprNode; target: MutationTargetNode; line: number }
   | { type: "DROP_COL_FROM"; colNameNode: ExprNode; target: MutationTargetNode; line: number }
   | { type: "SAVE_AS_CSV"; target: ExprNode; line: number }
+  // Phase 3 (v15): DSA statements
+  | { type: "DSA_PUSH"; op: "pushStack" | "enqueue" | "pushFront" | "pushBack"; valueNode: ExprNode; target: MutationTargetNode; line: number }
+  | { type: "DSA_HEAP_ADD"; valueNode: ExprNode; priorityNode: ExprNode; target: MutationTargetNode; line: number }
+  | { type: "DSA_GRAPH_EDGE"; mode: "connect" | "disconnect"; aNode: ExprNode; bNode: ExprNode; graphNode: MutationTargetNode; weightNode?: ExprNode | null; line: number }
+  | { type: "DSA_UF_JOIN"; aNode: ExprNode; bNode: ExprNode; ufNode: MutationTargetNode; line: number }
+  | { type: "CLEAR_CACHE"; line: number }
   | { type: "WAIT_SECONDS"; secondsNode: ExprNode; line: number }
   | { type: "RAISE"; messageNode: ExprNode; kindNode?: ExprNode | null; line: number }
   | { type: "JUMP_LABEL"; label: string; line: number }
