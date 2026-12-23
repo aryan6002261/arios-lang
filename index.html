@@ -29,7 +29,14 @@
           Examples:
         </label>
         <select id="example-select" class="form-select form-select-sm example-select">
-          <optgroup label="Working Examples (Arios v12)">
+          <optgroup label="Working Examples (Arios v13)">
+            <option value="functionToolkit">Function Toolkit (closures, defaults, spread, map/filter/reduce)</option>
+            <option value="patternCalc">Pattern-Matching Calculator (extended choose)</option>
+            <option value="v13ScopeTypes">Scope, Constants, Typed Vars &amp; Enum</option>
+            <option value="v13Destructuring">Destructuring &amp; Multi-Return</option>
+            <option value="v13Generators">Lazy Generators (yield, next of, take from)</option>
+            <option value="v13Timers">Timers (after, every, cancel)</option>
+            <option value="v13RichErrors">Rich Errors (raise kind, fail branches, finally)</option>
             <option value="wordCounter">Word Counter (split, set of, dict, try)</option>
             <option value="gradeBook">Grade Book (dict, comprehension, find all)</option>
             <option value="gridWork">Grid Work (new grid, transpose, flatten)</option>
@@ -87,6 +94,13 @@
             <option value="errDupLabel">Fail: duplicate jump label</option>
             <option value="errJumpIntoBlock">Fail: jump into another block</option>
             <option value="errJumpCrossFn">Fail: jump across functions</option>
+            <option value="errReassignConst">Fail: reassigning a constant</option>
+            <option value="errTypedMismatch">Fail: wrong type on declared variable</option>
+            <option value="errGlobalTopLevel">Fail: global used at top level</option>
+            <option value="errMissingDestructKey">Fail: missing dict key in destructuring</option>
+            <option value="errGenFinished">Fail: pulling past generator end</option>
+            <option value="errTimerTooFast">Fail: every timer below 0.05s</option>
+            <option value="errYieldOutsideFn">Fail: yield outside a function</option>
             <option value="errRaiseError">Fail: uncaught raise error</option>
             <option value="errBareVar">Fail: bare variable in keyword phrase</option>
             <option value="errSingleBracketList">Fail: single brackets for list in phrase</option>
@@ -122,6 +136,11 @@
             <option value="errUndefined">Fail: unknown variable</option>
           </optgroup>
         </select>
+
+        <div class="form-check form-switch mb-0 d-flex align-items-center gap-1" title="When on, solver algorithm keywords are disabled">
+          <input class="form-check-input" type="checkbox" id="practice-mode-toggle" />
+          <label class="form-check-label small text-body-secondary text-nowrap" for="practice-mode-toggle">Practice Mode</label>
+        </div>
 
         <button type="button" class="btn btn-outline-info btn-sm" data-bs-toggle="offcanvas"
           data-bs-target="#helper-offcanvas" aria-controls="helper-offcanvas">
@@ -365,7 +384,7 @@
                     new tutorial lessons (28 total).</td>
                 </tr>
                 <tr>
-                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v12</span></td>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v12</span></td>
                   <td class="pe-3"><strong>Single keyword registry &amp; strict naming rules</strong> (every keyword
                     reserved except <code>n</code> and <code>u</code>; clear errors for keywords, starting numbers, and
                     invalid characters); renamed <code>skip first</code> &rarr; <code>drop first</code> and
@@ -389,6 +408,21 @@
                     <code>jump</code> / <code>goto</code> labels; 6 new showcase examples; and 5 new tutorial lessons
                     (33 total).</td>
                 </tr>
+                <tr>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v13</span></td>
+                  <td class="pe-3"><strong>Phase 1 — Functions &amp; Core Language:</strong> functions as values,
+                    inline arrows (<code>x =&gt; x * 2</code>, braced multiline), closures, default parameters,
+                    <code>...rest</code>/spread, named arguments, multiple return values, <code>map/filter/reduce</code>,
+                    <code>sort ... by</code>, <code>count ... where [fn]</code>, <code>any/all [nums] where [fn]</code>,
+                    <code>global</code>, <code>constant</code>, typed <code>declare ... as ...</code>,
+                    <code>enum</code>, destructuring (lists, <code>...rest</code>, dicts, <code>for each</code>),
+                    extended pattern-matching <code>choose</code>, lazy generators (<code>yield</code>,
+                    <code>next of</code>, <code>take N from</code>), timers (<code>after</code>, <code>every</code>,
+                    <code>cancel</code>), error <code>kind</code> with multiple <code>fail</code> branches &amp;
+                    <code>finally</code>, keyword groups (<code>use &lt;group&gt;</code> / <code>use all</code>), and
+                    the <strong>Practice Mode</strong> toggle. Kept <code>class</code>, <code>object</code>,
+                    <code>self</code>, <code>this</code>, <code>extends</code>, and <code>super</code> unreserved.</td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -408,7 +442,10 @@
               letters and digits — no underscores, no special characters, can&rsquo;t start with a number).
               <strong>Every keyword is always reserved</strong> and can&rsquo;t be used as a name. Exceptions:
               <code>n</code> and <code>u</code> stay valid names because they only act as operators between two sets.
-              The keyword list, parser, name validator, Help Bot, and tutorial all share one single registry file.</li>
+              The keyword list, parser, name validator, Help Bot, and tutorial all share one single registry file.
+              Optional keyword groups are enabled with <code>use &lt;group&gt;</code> or <code>use all</code>.
+              <code>class</code>, <code>object</code>, <code>self</code>, <code>this</code>, <code>extends</code>, and
+              <code>super</code> are not reserved.</li>
             <li><strong>Bracket Rule (Keyword Phrases):</strong> In keyword phrases (<code>add</code>,
               <code>remove</code>, <code>replace</code>, <code>find</code>, <code>count</code>, <code>swap</code>,
               <code>clear</code>, <code>delete</code>, <code>slice</code>, <code>take</code>, <code>skip</code>,

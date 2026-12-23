@@ -1,8 +1,12 @@
 import {
   ALL_KEYWORD_WORDS,
   BUILTIN_SHORTCUT_NAMES,
+  CORE_KEYWORD_WORDS,
   ESCAPABLE_KEYWORDS,
+  isWordReserved,
   NON_RESERVED_OPERATOR_WORDS,
+  OPTIONAL_GROUP_SET,
+  OPTIONAL_WORD_GROUPS,
   RESERVED_KEYWORDS,
 } from "../shared/keywordRegistry.js";
 import { LanguageError } from "./errors.js";
@@ -11,15 +15,24 @@ import type { TokenType } from "./types.js";
 export {
   ALL_KEYWORD_WORDS,
   BUILTIN_SHORTCUT_NAMES,
+  CORE_KEYWORD_WORDS,
   ESCAPABLE_KEYWORDS,
+  isWordReserved,
   NON_RESERVED_OPERATOR_WORDS,
+  OPTIONAL_GROUP_SET,
+  OPTIONAL_WORD_GROUPS,
   RESERVED_KEYWORDS,
 };
 
 export const CAMEL_CASE_RE = /^[a-z][a-zA-Z0-9]*$/;
 
-export function validateCamelCase(name: string, lineNumber: number, kind = "name"): void {
-  if (RESERVED_KEYWORDS.has(name)) {
+export function validateCamelCase(
+  name: string,
+  lineNumber: number,
+  kind = "name",
+  activeGroups?: ReadonlySet<string>,
+): void {
+  if (isWordReserved(name, activeGroups)) {
     throw new LanguageError(
       `'${name}' is a keyword and can't be used as a ${kind}.`,
       lineNumber,
@@ -89,9 +102,11 @@ export const KEYWORDS: Record<string, KeywordSpec> = {
   is: { type: "IS", value: "is" },
 };
 
-export const UNSUPPORTED_KEYWORDS = new Set<string>(["def", "class"]);
+// Note: Do NOT reserve class, object, self, this, extends, or super (reserved for future OOP).
+export const UNSUPPORTED_KEYWORDS = new Set<string>(["def"]);
 
 export const THREE_CHAR_TOKENS: Record<string, TokenType> = {
+  "...": "ELLIPSIS",
   "//=": "COMPOUND_ASSIGN",
   "**=": "COMPOUND_ASSIGN",
   "&&=": "COMPOUND_ASSIGN",
@@ -101,6 +116,7 @@ export const THREE_CHAR_TOKENS: Record<string, TokenType> = {
 };
 
 export const TWO_CHAR_TOKENS: Record<string, TokenType> = {
+  "=>": "FAT_ARROW",
   "//": "SLASH_SLASH",
   "**": "STAR_STAR",
   "++": "PLUS_PLUS",

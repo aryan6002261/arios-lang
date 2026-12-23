@@ -1,5 +1,5 @@
 import { LanguageError } from "./errors.js";
-import type { DictEntry, RuntimeValue } from "./types.js";
+import type { DeclaredType, DictEntry, FunctionValueData, GeneratorState, RuntimeValue, TimerState } from "./types.js";
 
 // ---------------------------------------------------------------------------
 // CENTRALIZED BOOLEAN BEHAVIOUR (keep in one place!)
@@ -21,6 +21,7 @@ export const BOOL_MODE = {
 
   isTruthy(val: RuntimeValue): boolean {
     if (val.type === "nothing") return false;
+    if (val.type === "function" || val.type === "generator" || val.type === "timer") return true;
     if (val.type === "int" || val.type === "float") return val.value !== 0;
     if (val.type === "str") return val.value.length > 0;
     if (val.type === "list") return val.value.length > 0;
@@ -71,13 +72,16 @@ export function hashableKey(val: RuntimeValue, label: string, line: number): str
 export function formatRuntimeValue(
   val: {
     type: RuntimeValue["type"];
-    value: number | string | boolean | null | RuntimeValue[] | DictEntry[];
+    value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | FunctionValueData | GeneratorState | TimerState;
     displayValue?: string;
   },
   inContainer = false,
   seen: Set<object> = new Set(),
 ): string {
   if (val.type === "nothing") return "nothing";
+  if (val.type === "function") return val.displayValue ?? `<function ${(val.value as FunctionValueData).name}>`;
+  if (val.type === "generator") return `<generator #${(val.value as GeneratorState).id}>`;
+  if (val.type === "timer") return `<timer #${(val.value as TimerState).id}>`;
   if (val.type === "bool") return val.value ? "True" : "False";
   if (val.type === "str") return inContainer ? `"${val.value}"` : String(val.value);
   if (val.type === "float") {
@@ -114,10 +118,13 @@ export function formatRuntimeValue(
 
 export function formatDisplayValue(
   dataType: RuntimeValue["type"],
-  value: number | string | boolean | null | RuntimeValue[] | DictEntry[],
+  value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | FunctionValueData | GeneratorState | TimerState,
   raw?: string,
 ): string {
   if (dataType === "nothing") return "nothing";
+  if (dataType === "function") return `<function ${(value as FunctionValueData).name}>`;
+  if (dataType === "generator") return `<generator #${(value as GeneratorState).id}>`;
+  if (dataType === "timer") return `<timer #${(value as TimerState).id}>`;
   if (dataType === "bool") return value ? "True" : "False";
   if (dataType === "str") return String(value);
   if (dataType === "float") {
@@ -160,6 +167,9 @@ export function makeDict(pairs: Array<{ key: RuntimeValue; value: RuntimeValue }
 
 export function cloneValue(val: RuntimeValue): RuntimeValue {
   if (val.type === "nothing") return { type: "nothing", value: null, displayValue: "nothing" };
+  if (val.type === "function") return { type: "function", value: val.value, displayValue: val.displayValue };
+  if (val.type === "generator") return { type: "generator", value: val.value, displayValue: val.displayValue };
+  if (val.type === "timer") return { type: "timer", value: val.value, displayValue: val.displayValue };
   if (val.type === "list") return { type: "list", value: val.value, displayValue: formatRuntimeValue(val) };
   if (val.type === "set") return { type: "set", value: val.value, keys: val.keys, displayValue: formatRuntimeValue(val) };
   if (val.type === "dict") return { type: "dict", value: val.value, displayValue: formatRuntimeValue(val) };
@@ -213,6 +223,15 @@ export function deepCopyValue(val: RuntimeValue, seen: Map<object, RuntimeValue>
 export function valuesEqual(left: RuntimeValue, right: RuntimeValue, seen: Set<object> = new Set()): boolean {
   if (left.type === "nothing" || right.type === "nothing") {
     return left.type === "nothing" && right.type === "nothing";
+  }
+  if (left.type === "function" || right.type === "function") {
+    return left.type === "function" && right.type === "function" && left.value === right.value;
+  }
+  if (left.type === "generator" || right.type === "generator") {
+    return left.type === "generator" && right.type === "generator" && left.value === right.value;
+  }
+  if (left.type === "timer" || right.type === "timer") {
+    return left.type === "timer" && right.type === "timer" && left.value === right.value;
   }
   if (left.type === "list" && right.type === "list") {
     if (left.value === right.value) return true;
@@ -648,8 +667,24 @@ export function typeNameOf(val: RuntimeValue): string {
   if (val.type === "list") return "list";
   if (val.type === "set") return "set";
   if (val.type === "dict") return "dictionary";
+  if (val.type === "function") return "function";
+  if (val.type === "generator") return "generator";
+  if (val.type === "timer") return "timer";
   if (val.type === "nothing") return "nothing";
   return "boolean";
+}
+
+export function matchesDeclaredType(val: RuntimeValue, declared: DeclaredType): boolean {
+  if (declared === "integer") return val.type === "int";
+  if (declared === "decimal") return val.type === "float";
+  if (declared === "number") return val.type === "int" || val.type === "float";
+  if (declared === "text") return val.type === "str";
+  if (declared === "list") return val.type === "list";
+  if (declared === "set") return val.type === "set";
+  if (declared === "dictionary") return val.type === "dict";
+  if (declared === "function") return val.type === "function";
+  if (declared === "truth") return val.type === "bool" || (val.type === "int" && (val.value === 0 || val.value === 1));
+  return false;
 }
 
 export function formatAsTable(gridVal: RuntimeValue, line: number): string {

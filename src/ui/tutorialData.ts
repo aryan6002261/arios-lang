@@ -404,4 +404,55 @@ stepNum++
 if stepNum <= 3 then goto again
 put done!`,
   },
+  {
+    id: "functions-values",
+    title: "Functions as Values, Closures & Args (v13)",
+    explanation:
+      "Functions without () are values you can pass around, store in lists/dicts, and write inline with =>. They capture enclosing variables (closures), support default values, ...rest/spread, named arguments, global, constant, declare, and enum.",
+    code: `makeAdder(k) = x => x + k
+plus5 = makeAdder(5)
+greet(who, msg = "hi") = msg + ", " + who
+nums = [1, 2, 3, 4]
+print(plus5(10), greet(who = "Sam"), type of [plus5])
+print(map [x => x * 2] over [nums], filter [nums] using [x => x > 2])
+print(reduce [nums] using [(acc, x) => acc + x] from 0)`,
+  },
+  {
+    id: "pattern-matching",
+    title: "Destructuring & Pattern Matching (v13)",
+    explanation:
+      "Unpack lists, dictionaries, and multi-return values into variables. Extended choose matches values, types, [a, b], [h, ...rest], {\"key\": nm}, and guarded names (x and x > 10). Bound names stay local to that branch.",
+    code: `pair = [10, 20]
+headVal, ...rest = [1, 2, 3, 4]
+person = {"name": "Maya", "score": 95}
+{name, score} = person
+print(headVal, rest, name, score)
+choose [pair] {
+    when [a, b] then put sum: [a + b]
+    when text then put some text
+    else put other
+}`,
+  },
+  {
+    id: "generators-timers",
+    title: "Generators, Timers & Rich Errors (v13)",
+    explanation:
+      "Use yield to build lazy generators (next of, take N from, for each). Schedule code with after/every ... seconds do ... (cancel [t] stops it). Raise errors with kind, match multiple fail branches, and use finally to always run cleanup.",
+    code: `countUp(limit) = {
+    i = 1
+    while i <= limit do {
+        yield i
+        i++
+    }
+    return nothing
+}
+print(take 3 from [countUp(5)])
+try {
+    raise "missing" kind "notFound"
+} fail if kind of error is "notFound" do {
+    put caught [kind of error]: [error]
+} finally {
+    put cleanup done!
+}`,
+  },
 ];

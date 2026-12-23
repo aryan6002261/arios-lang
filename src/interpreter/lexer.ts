@@ -160,7 +160,7 @@ export function tokenize(sourceCode: string): Token[] {
         }
         if (mode === "put" && (ch === " " || ch === "\t")) {
           const rest = src.slice(i);
-          if (/^[ \t]+(else|fail|when)(?=([ \t\n;{}]|<--|$))/.test(rest)) break;
+          if (/^[ \t]+(else|fail|when|finally)(?=([ \t\n;{}]|<--|$))/.test(rest)) break;
         }
       }
 

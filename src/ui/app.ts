@@ -67,6 +67,7 @@ const helperOffcanvasEl = byId<HTMLElement>("helper-offcanvas");
 const helperInput = byId<HTMLInputElement>("helper-input");
 const helperAskBtn = byId<HTMLButtonElement>("helper-ask-btn");
 const helperResults = byId<HTMLElement>("helper-results");
+const practiceModeToggle = document.getElementById("practice-mode-toggle") as HTMLInputElement | null;
 
 let currentErrorLine: number | null = null;
 let currentStepLine: number | null = null;
@@ -639,7 +640,7 @@ function startExecution(stepMode: boolean): void {
     });
   };
 
-  worker.postMessage({ type: "run", code, stepMode });
+  worker.postMessage({ type: "run", code, stepMode, practiceMode: Boolean(practiceModeToggle?.checked) });
 }
 
 function clearAll(): void {
@@ -811,7 +812,8 @@ function renderHelperMatches(query: string): void {
     title.textContent = doc.name;
     const cat = document.createElement("span");
     cat.className = "badge text-bg-light border fw-normal";
-    cat.textContent = doc.category;
+    const grp = doc.group && doc.group !== "core" ? doc.group : "core";
+    cat.textContent = `${doc.category} · ${grp}`;
     header.appendChild(title);
     header.appendChild(cat);
     body.appendChild(header);
@@ -859,7 +861,8 @@ function renderHelperMatches(query: string): void {
 function openKeywordModal(entry: KeywordDoc): void {
   activeKeywordExample = entry.example;
   keywordModalTitle.textContent = entry.name;
-  keywordModalCategory.textContent = entry.category;
+  const grp = entry.group && entry.group !== "core" ? entry.group : "core";
+  keywordModalCategory.textContent = `${entry.category} · ${grp}`;
   keywordModalDesc.textContent = entry.description;
   keywordModalSyntax.textContent = entry.syntax;
   keywordModalExample.textContent = entry.example;

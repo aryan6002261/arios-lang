@@ -22,6 +22,7 @@ import {
   isPrimeInt,
   makeDict,
   makeSet,
+  matchesDeclaredType,
   REMOVED_BUILTINS,
   resolveIndex,
   resolveInsertIndex,
@@ -33,19 +34,27 @@ import { LanguageError, StoppedError } from "./errors.js";
 import { tokenize } from "./lexer.js";
 import { parse } from "./parser.js";
 import type {
+  CallArg,
   ConvertKind,
+  DeclaredType,
+  DestructureTarget,
   DictEntry,
   EvaluateResult,
   ExprNode,
   FlowSignal,
   FuncDefNode,
+  FunctionParamSpec,
   FunctionSnapshot,
+  FunctionValueData,
+  GeneratorState,
   MutationTargetNode,
+  PatternNode,
   RunOptions,
   RunResult,
   RuntimeValue,
   Scope,
   StmtNode,
+  TimerState,
   VariableCell,
   VariableSnapshot,
 } from "./types.js";
@@ -57,6 +66,9 @@ const YIELD_EVERY_STEPS = 2000;
 
 function cellToRuntimeValue(cell: VariableCell): RuntimeValue {
   if (cell.type === "nothing") return { type: "nothing", value: null, displayValue: "nothing" };
+  if (cell.type === "function") return { type: "function", value: cell.value as FunctionValueData, displayValue: cell.displayValue };
+  if (cell.type === "generator") return { type: "generator", value: cell.value as GeneratorState, displayValue: cell.displayValue };
+  if (cell.type === "timer") return { type: "timer", value: cell.value as TimerState, displayValue: cell.displayValue };
   if (cell.type === "int") return { type: "int", value: cell.value as number, displayValue: cell.displayValue };
   if (cell.type === "float") return { type: "float", value: cell.value as number, displayValue: cell.displayValue };
   if (cell.type === "str") return { type: "str", value: cell.value as string, displayValue: cell.displayValue };
@@ -123,7 +135,12 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
   let callDepth = 0;
   let tryDepth = 0;
   let inInputUntil = false;
-  const errorStack: string[] = [];
+  const errorStack: Array<{ message: string; kind: string }> = [];
+  const activeTimers = new Set<TimerState>();
+  const activeTimerPromises: Promise<void>[] = [];
+  const generatorYieldStack: Array<(val: RuntimeValue) => Promise<void>> = [];
+  let nextGenId = 1;
+  let nextTimerId = 1;
   let lineOpen = false;
   let emittedCount = 0;
 
@@ -151,7 +168,13 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
 
   function snapshotGlobals(): VariableSnapshot[] {
     return Array.from(globalScopeObj.vars.values()).map((cell) => {
-      const isContainer = cell.type === "list" || cell.type === "set" || cell.type === "dict";
+      const isContainer =
+        cell.type === "list" ||
+        cell.type === "set" ||
+        cell.type === "dict" ||
+        cell.type === "function" ||
+        cell.type === "generator" ||
+        cell.type === "timer";
       return {
         name: cell.name,
         address: cell.address,
@@ -170,14 +193,42 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
     }));
   }
 
-  function writeVariable(scope: Scope, name: string, data: RuntimeValue): VariableCell {
-    const existing = scope.vars.get(name);
+  function writeVariable(
+    scope: Scope,
+    name: string,
+    data: RuntimeValue,
+    opts?: { isConstant?: boolean; declaredType?: DeclaredType; line?: number; forceLocal?: boolean },
+  ): VariableCell {
+    const line = opts?.line ?? 1;
+    const targetScope = !opts?.forceLocal && scope.globals?.has(name) ? globalScopeObj : scope;
+    const existing = targetScope.vars.get(name);
     if (existing) {
+      if (existing.isConstant) {
+        throw new LanguageError(`Cannot reassign constant '${name}'.`, line, "Evaluator", "constant");
+      }
+      if (existing.declaredType && !matchesDeclaredType(data, existing.declaredType)) {
+        throw new LanguageError(
+          `Cannot assign '${typeNameOf(data)}' to variable '${name}' declared as '${existing.declaredType}'.`,
+          line,
+          "Evaluator",
+          "type",
+        );
+      }
       existing.value = data.value;
       existing.keys = data.type === "set" ? data.keys : undefined;
       existing.displayValue = formatRuntimeValue(data);
       existing.type = data.type;
+      if (opts?.isConstant) existing.isConstant = true;
+      if (opts?.declaredType) existing.declaredType = opts.declaredType;
       return existing;
+    }
+    if (opts?.declaredType && !matchesDeclaredType(data, opts.declaredType)) {
+      throw new LanguageError(
+        `Cannot assign '${typeNameOf(data)}' to variable '${name}' declared as '${opts.declaredType}'.`,
+        line,
+        "Evaluator",
+        "type",
+      );
     }
     const address = nextAddress++;
     const cell: VariableCell = {
@@ -185,12 +236,337 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
       address,
       value: data.value,
       keys: data.type === "set" ? data.keys : undefined,
+      isConstant: opts?.isConstant,
+      declaredType: opts?.declaredType,
       displayValue: formatRuntimeValue(data),
       type: data.type,
     };
-    scope.vars.set(name, cell);
+    targetScope.vars.set(name, cell);
     memory.set(address, cell);
     return cell;
+  }
+
+  function resolveLookupScope(scope: Scope, name: string): VariableCell | null {
+    if (scope.globals?.has(name)) {
+      return globalScopeObj.vars.get(name) ?? null;
+    }
+    return lookupVariable(scope, name);
+  }
+
+  function bindDestructure(target: DestructureTarget, val: RuntimeValue, scope: Scope, line: number): void {
+    if (target.kind === "var" || target.kind === "rest") {
+      writeVariable(scope, target.name, cloneValue(val), { line });
+      return;
+    }
+    if (target.kind === "list") {
+      if (val.type !== "list") {
+        throw new LanguageError(`Cannot unpack '${typeNameOf(val)}' into a list pattern (expected list).`, line, "Evaluator", "type");
+      }
+      const restIdx = target.items.findIndex((it) => it.kind === "rest");
+      if (restIdx === -1) {
+        if (val.value.length !== target.items.length) {
+          throw new LanguageError(
+            `Destructuring mismatch: expected ${target.items.length} item${target.items.length === 1 ? "" : "s"}, got ${val.value.length}.`,
+            line,
+            "Evaluator",
+          );
+        }
+        for (let i = 0; i < target.items.length; i++) bindDestructure(target.items[i], val.value[i], scope, line);
+      } else {
+        if (val.value.length < restIdx) {
+          throw new LanguageError(`Destructuring mismatch: expected at least ${restIdx} items, got ${val.value.length}.`, line, "Evaluator");
+        }
+        for (let i = 0; i < restIdx; i++) bindDestructure(target.items[i], val.value[i], scope, line);
+        const restItems = val.value.slice(restIdx).map(cloneValue);
+        const restTarget = target.items[restIdx] as { kind: "rest"; name: string };
+        writeVariable(scope, restTarget.name, { type: "list", value: restItems, displayValue: formatRuntimeValue({ type: "list", value: restItems }) }, { line });
+      }
+      return;
+    }
+    if (target.kind === "dict") {
+      if (val.type !== "dict") {
+        throw new LanguageError(`Cannot unpack '${typeNameOf(val)}' into '{...}' (expected dictionary).`, line, "Evaluator", "type");
+      }
+      for (const keyName of target.keys) {
+        const entry = val.value.find((e) => e.key.type === "str" && e.key.value === keyName);
+        if (!entry) {
+          throw new LanguageError(`Missing key '${keyName}' while destructuring dictionary.`, line, "Evaluator", "notFound");
+        }
+        writeVariable(scope, keyName, cloneValue(entry.value), { line });
+      }
+    }
+  }
+
+  async function matchPattern(pat: PatternNode, val: RuntimeValue, outerScope: Scope, boundScope: Scope, line: number): Promise<boolean> {
+    if (pat.kind === "value") {
+      return valuesEqual(val, await evalExpr(pat.expr, outerScope));
+    }
+    if (pat.kind === "type") {
+      if (pat.typeName === "nothing") return val.type === "nothing";
+      return matchesDeclaredType(val, pat.typeName);
+    }
+    if (pat.kind === "bind") {
+      writeVariable(boundScope, pat.name, cloneValue(val), { line, forceLocal: true });
+      if (pat.guard) {
+        return BOOL_MODE.isTruthy(await evalExpr(pat.guard, boundScope));
+      }
+      return true;
+    }
+    if (pat.kind === "list") {
+      if (val.type !== "list") return false;
+      if (pat.restName) {
+        if (val.value.length < pat.items.length) return false;
+        for (let i = 0; i < pat.items.length; i++) {
+          if (!(await matchPattern(pat.items[i], val.value[i], outerScope, boundScope, line))) return false;
+        }
+        const rest = val.value.slice(pat.items.length).map(cloneValue);
+        writeVariable(boundScope, pat.restName, { type: "list", value: rest, displayValue: formatRuntimeValue({ type: "list", value: rest }) }, { line, forceLocal: true });
+        return true;
+      }
+      if (val.value.length !== pat.items.length) return false;
+      for (let i = 0; i < pat.items.length; i++) {
+        if (!(await matchPattern(pat.items[i], val.value[i], outerScope, boundScope, line))) return false;
+      }
+      return true;
+    }
+    if (pat.kind === "dict") {
+      if (val.type !== "dict") return false;
+      for (const e of pat.entries) {
+        const found = val.value.find((de) => String(de.key.value) === e.key);
+        if (!found) return false;
+        if (!(await matchPattern(e.pattern, found.value, outerScope, boundScope, line))) return false;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function createGeneratorValue(fnData: FunctionValueData, localScope: Scope): RuntimeValue {
+    let closed = false;
+    let finished = false;
+    let started = false;
+    let pendingPullResolve: ((res: { done: true } | { done: false; value: RuntimeValue }) => void) | null = null;
+    let pendingPullReject: ((err: unknown) => void) | null = null;
+    let pendingResumeResolve: (() => void) | null = null;
+    let pendingResumeReject: ((err: unknown) => void) | null = null;
+
+    const genYield = async (val: RuntimeValue): Promise<void> => {
+      if (closed || shouldStop()) throw new StoppedError();
+      const resolvePull = pendingPullResolve;
+      pendingPullResolve = null;
+      pendingPullReject = null;
+      if (resolvePull) resolvePull({ done: false, value: cloneValue(val) });
+      await new Promise<void>((res, rej) => {
+        pendingResumeResolve = res;
+        pendingResumeReject = rej;
+      });
+      if (closed || shouldStop()) throw new StoppedError();
+    };
+
+    const runBody = async (): Promise<void> => {
+      generatorYieldStack.push(genYield);
+      callDepth++;
+      try {
+        await execBlock(fnData.body, localScope, false);
+        finished = true;
+        const rp = pendingPullResolve;
+        pendingPullResolve = null;
+        pendingPullReject = null;
+        if (rp) rp({ done: true });
+      } catch (err) {
+        finished = true;
+        const rj = pendingPullReject;
+        pendingPullResolve = null;
+        pendingPullReject = null;
+        if (err instanceof StoppedError && closed) return;
+        if (rj) rj(err);
+      } finally {
+        callDepth--;
+        generatorYieldStack.pop();
+        for (const cell of localScope.vars.values()) memory.delete(cell.address);
+      }
+    };
+
+    const state: GeneratorState = {
+      id: nextGenId++,
+      get done() {
+        return finished || closed;
+      },
+      get started() {
+        return started;
+      },
+      async pullNext(): Promise<{ done: true } | { done: false; value: RuntimeValue }> {
+        if (shouldStop()) throw new StoppedError();
+        if (finished || closed) return { done: true };
+        return new Promise<{ done: true } | { done: false; value: RuntimeValue }>((resolve, reject) => {
+          pendingPullResolve = resolve;
+          pendingPullReject = reject;
+          if (!started) {
+            started = true;
+            void runBody();
+          } else if (pendingResumeResolve) {
+            const r = pendingResumeResolve;
+            pendingResumeResolve = null;
+            pendingResumeReject = null;
+            r();
+          }
+        });
+      },
+      close(): void {
+        closed = true;
+        if (pendingResumeReject) {
+          const rj = pendingResumeReject;
+          pendingResumeResolve = null;
+          pendingResumeReject = null;
+          rj(new StoppedError());
+        }
+      },
+    };
+    return { type: "generator", value: state, displayValue: `<generator #${state.id}>` };
+  }
+
+  function scheduleTimer(
+    kind: "after" | "every",
+    seconds: number,
+    body: StmtNode[],
+    scope: Scope,
+    untilNode: ExprNode | null,
+    line: number,
+  ): RuntimeValue {
+    if (seconds < 0) throw new LanguageError(`'${kind} N seconds do ...' requires a non-negative duration.`, line, "Evaluator");
+    if (kind === "every" && seconds < 0.05) {
+      throw new LanguageError("Minimum interval for 'every' timers is 0.05 seconds.", line, "Evaluator");
+    }
+    const timer: TimerState = { id: nextTimerId++, kind, cancelled: false };
+    activeTimers.add(timer);
+
+    const sleepChunked = async (ms: number): Promise<boolean> => {
+      const deadline = Date.now() + ms;
+      while (Date.now() < deadline) {
+        if (timer.cancelled || shouldStop()) return false;
+        const step = Math.min(25, deadline - Date.now());
+        if (step > 0) await new Promise<void>((r) => setTimeout(r, step));
+      }
+      return !timer.cancelled && !shouldStop();
+    };
+
+    const task = (async (): Promise<void> => {
+      try {
+        if (kind === "after") {
+          const ok = await sleepChunked(seconds * 1000);
+          if (!ok) return;
+          await execBlock(body, scope, false);
+        } else {
+          while (!timer.cancelled && !shouldStop()) {
+            const ok = await sleepChunked(seconds * 1000);
+            if (!ok) break;
+            await execBlock(body, scope, false);
+            if (untilNode && BOOL_MODE.isTruthy(await evalExpr(untilNode, scope))) break;
+          }
+        }
+      } finally {
+        activeTimers.delete(timer);
+      }
+    })();
+    activeTimerPromises.push(task);
+    return { type: "timer", value: timer, displayValue: `<timer #${timer.id}>` };
+  }
+
+  async function invokeFunctionValue(
+    fnVal: Extract<RuntimeValue, { type: "function" }>,
+    positionalArgs: RuntimeValue[],
+    namedArgs: Map<string, RuntimeValue> | null,
+    line: number,
+  ): Promise<RuntimeValue> {
+    const fn = fnVal.value;
+    if (callDepth >= MAX_CALL_DEPTH) {
+      throw new LanguageError(
+        `Function '${fn.name}' called itself too many times (stopped at depth ${MAX_CALL_DEPTH} to prevent infinite recursion).`,
+        line,
+        "Evaluator",
+      );
+    }
+
+    const specs: FunctionParamSpec[] =
+      fn.paramSpecs && fn.paramSpecs.length > 0
+        ? fn.paramSpecs
+        : fn.params.map((p) => ({ name: p }));
+
+    const localScope: Scope = { vars: new Map(), parent: fn.closureScope, globals: new Set() };
+    let posIdx = 0;
+
+    for (const spec of specs) {
+      if (spec.isRest) {
+        const restItems = positionalArgs.slice(posIdx).map(cloneValue);
+        posIdx = positionalArgs.length;
+        writeVariable(localScope, spec.name, { type: "list", value: restItems, displayValue: formatRuntimeValue({ type: "list", value: restItems }) }, { line, forceLocal: true });
+        continue;
+      }
+      let argVal: RuntimeValue | undefined;
+      if (namedArgs && namedArgs.has(spec.name)) {
+        argVal = namedArgs.get(spec.name)!;
+        namedArgs.delete(spec.name);
+      } else if (posIdx < positionalArgs.length) {
+        argVal = positionalArgs[posIdx++];
+      } else if (spec.defaultExpr) {
+        argVal = await evalExpr(spec.defaultExpr, localScope);
+      } else {
+        const w = specs.length === 1 ? "argument" : "arguments";
+        throw new LanguageError(`Function '${fn.name}' expects ${specs.length} ${w} (missing '${spec.name}').`, line, "Evaluator");
+      }
+      writeVariable(localScope, spec.name, argVal, { line, forceLocal: true });
+    }
+
+    if (posIdx < positionalArgs.length) {
+      const w = specs.length === 1 ? "argument" : "arguments";
+      throw new LanguageError(`Function '${fn.name}' expects ${specs.length} ${w}, but got ${positionalArgs.length}.`, line, "Evaluator");
+    }
+    if (namedArgs && namedArgs.size > 0) {
+      const unknown = Array.from(namedArgs.keys())[0];
+      throw new LanguageError(`Function '${fn.name}' has no parameter named '${unknown}'.`, line, "Evaluator");
+    }
+
+    if (fn.isGenerator) {
+      return createGeneratorValue(fn, localScope);
+    }
+
+    callDepth++;
+    try {
+      const signal = await execBlock(fn.body, localScope, false);
+      if (signal && signal.kind === "return") return signal.value;
+      if (signal && signal.kind === "goto") {
+        throw new LanguageError(`Cannot jump to label '${signal.label}' outside function '${fn.name}'.`, signal.line, "Evaluator");
+      }
+    } finally {
+      callDepth--;
+      for (const cell of localScope.vars.values()) memory.delete(cell.address);
+    }
+
+    throw new LanguageError(`Function '${fn.name}' ended without returning a value. Every path must hit a 'return'.`, fn.line, "Evaluator");
+  }
+
+  async function resolveCallArguments(
+    node: Extract<ExprNode, { type: "CALL" }>,
+    scope: Scope,
+  ): Promise<{ positional: RuntimeValue[]; named: Map<string, RuntimeValue> | null }> {
+    const rawArgs: CallArg[] = node.callArgs ?? node.args.map((v) => ({ value: v }));
+    const positional: RuntimeValue[] = [];
+    let named: Map<string, RuntimeValue> | null = null;
+    for (const a of rawArgs) {
+      const val = await evalExpr(a.value, scope);
+      if (a.spread) {
+        if (val.type !== "list" && val.type !== "set") {
+          throw new LanguageError(`Spread '...' requires a list or set (got '${typeNameOf(val)}').`, node.line, "Evaluator", "type");
+        }
+        for (const item of val.value) positional.push(cloneValue(item));
+      } else if (a.named) {
+        if (!named) named = new Map();
+        named.set(a.named, val);
+      } else {
+        positional.push(val);
+      }
+    }
+    return { positional, named };
   }
 
   async function writeTargetValue(targetNode: MutationTargetNode, scope: Scope, newVal: RuntimeValue): Promise<void> {
@@ -1328,12 +1704,179 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         if (errorStack.length === 0) {
           throw new LanguageError("'error' is a reserved word and can only be used inside a 'fail if error do' block.", node.line, "Evaluator");
         }
-        const msg = errorStack[errorStack.length - 1];
+        const msg = errorStack[errorStack.length - 1].message;
         return { type: "str", value: msg, displayValue: msg };
       }
 
+      case "ERROR_KIND_REF": {
+        if (errorStack.length === 0) {
+          throw new LanguageError("'kind of error' can only be used inside a 'fail' block.", node.line, "Evaluator");
+        }
+        const kind = errorStack[errorStack.length - 1].kind;
+        return { type: "str", value: kind, displayValue: kind };
+      }
+
+      case "LAMBDA": {
+        const fnData: FunctionValueData = {
+          name: "<inline>",
+          params: node.paramSpecs.map((p) => p.name),
+          paramSpecs: node.paramSpecs,
+          body: node.body,
+          closureScope: scope,
+          line: node.line,
+        };
+        return { type: "function", value: fnData, displayValue: "<function>" };
+      }
+
+      case "MAP_OVER": {
+        const fnVal = await evalExpr(node.fnNode, scope);
+        if (fnVal.type !== "function") throw new LanguageError(`'map' requires a function (got '${typeNameOf(fnVal)}').`, node.line, "Evaluator", "type");
+        const target = await evalExpr(node.target, scope);
+        const out: RuntimeValue[] = [];
+        if (target.type === "list" || target.type === "set") {
+          for (const item of target.value) {
+            await tick();
+            out.push(await invokeFunctionValue(fnVal, [cloneValue(item)], null, node.line));
+          }
+        } else if (target.type === "dict") {
+          const takesTwo = (fnVal.value.paramSpecs?.length ?? fnVal.value.params.length) === 2;
+          for (const entry of target.value) {
+            await tick();
+            const args = takesTwo ? [cloneValue(entry.key), cloneValue(entry.value)] : [cloneValue(entry.value)];
+            out.push(await invokeFunctionValue(fnVal, args, null, node.line));
+          }
+        } else {
+          throw new LanguageError(`'map' requires a list, set, or dictionary (got '${typeNameOf(target)}').`, node.line, "Evaluator", "type");
+        }
+        return { type: "list", value: out, displayValue: formatRuntimeValue({ type: "list", value: out }) };
+      }
+
+      case "FILTER_USING": {
+        const target = await evalExpr(node.target, scope);
+        const fnVal = await evalExpr(node.fnNode, scope);
+        if (fnVal.type !== "function") throw new LanguageError(`'filter' requires a function (got '${typeNameOf(fnVal)}').`, node.line, "Evaluator", "type");
+        if (target.type === "list") {
+          const out: RuntimeValue[] = [];
+          for (const item of target.value) {
+            await tick();
+            if (BOOL_MODE.isTruthy(await invokeFunctionValue(fnVal, [cloneValue(item)], null, node.line))) {
+              out.push(cloneValue(item));
+            }
+          }
+          return { type: "list", value: out, displayValue: formatRuntimeValue({ type: "list", value: out }) };
+        }
+        if (target.type === "set") {
+          const kept: RuntimeValue[] = [];
+          for (const item of target.value) {
+            await tick();
+            if (BOOL_MODE.isTruthy(await invokeFunctionValue(fnVal, [cloneValue(item)], null, node.line))) {
+              kept.push(cloneValue(item));
+            }
+          }
+          return makeSet(kept, node.line);
+        }
+        if (target.type === "dict") {
+          const takesTwo = (fnVal.value.paramSpecs?.length ?? fnVal.value.params.length) === 2;
+          const kept: Array<{ key: RuntimeValue; value: RuntimeValue }> = [];
+          for (const entry of target.value) {
+            await tick();
+            const args = takesTwo ? [cloneValue(entry.key), cloneValue(entry.value)] : [cloneValue(entry.value)];
+            if (BOOL_MODE.isTruthy(await invokeFunctionValue(fnVal, args, null, node.line))) {
+              kept.push({ key: entry.key, value: entry.value });
+            }
+          }
+          return makeDict(kept, node.line);
+        }
+        throw new LanguageError(`'filter' requires a list, set, or dictionary (got '${typeNameOf(target)}').`, node.line, "Evaluator", "type");
+      }
+
+      case "REDUCE_USING": {
+        const target = await evalExpr(node.target, scope);
+        const fnVal = await evalExpr(node.fnNode, scope);
+        if (fnVal.type !== "function") throw new LanguageError(`'reduce' requires a function (got '${typeNameOf(fnVal)}').`, node.line, "Evaluator", "type");
+        let items: RuntimeValue[];
+        if (target.type === "list" || target.type === "set") items = target.value;
+        else if (target.type === "dict") items = target.value.map((e) => e.value);
+        else throw new LanguageError(`'reduce' requires a list, set, or dictionary (got '${typeNameOf(target)}').`, node.line, "Evaluator", "type");
+        let acc: RuntimeValue;
+        let startIdx = 0;
+        if (node.initNode) {
+          acc = await evalExpr(node.initNode, scope);
+        } else {
+          if (items.length === 0) throw new LanguageError("Cannot 'reduce' an empty collection without a starting 'from' value.", node.line, "Evaluator");
+          acc = cloneValue(items[0]);
+          startIdx = 1;
+        }
+        for (let i = startIdx; i < items.length; i++) {
+          await tick();
+          acc = await invokeFunctionValue(fnVal, [acc, cloneValue(items[i])], null, node.line);
+        }
+        return acc;
+      }
+
+      case "COUNT_WHERE_FN": {
+        const target = await evalExpr(node.target, scope);
+        const fnVal = await evalExpr(node.fnNode, scope);
+        if (fnVal.type !== "function") throw new LanguageError(`'count ... where [fn]' requires a function (got '${typeNameOf(fnVal)}').`, node.line, "Evaluator", "type");
+        if (target.type !== "list" && target.type !== "set") throw new LanguageError(`'count ... where [fn]' requires a list or set (got '${typeNameOf(target)}').`, node.line, "Evaluator", "type");
+        let tally = 0;
+        for (const item of target.value) {
+          await tick();
+          if (BOOL_MODE.isTruthy(await invokeFunctionValue(fnVal, [cloneValue(item)], null, node.line))) tally++;
+        }
+        return { type: "int", value: tally, displayValue: String(tally) };
+      }
+
+      case "QUANTIFIER_FN": {
+        const target = await evalExpr(node.target, scope);
+        const fnVal = await evalExpr(node.fnNode, scope);
+        if (fnVal.type !== "function") throw new LanguageError(`'${node.quant} ... where [fn]' requires a function (got '${typeNameOf(fnVal)}').`, node.line, "Evaluator", "type");
+        if (target.type !== "list" && target.type !== "set") throw new LanguageError(`'${node.quant} ... where [fn]' requires a list or set (got '${typeNameOf(target)}').`, node.line, "Evaluator", "type");
+        for (const item of target.value) {
+          await tick();
+          const ok = BOOL_MODE.isTruthy(await invokeFunctionValue(fnVal, [cloneValue(item)], null, node.line));
+          if (node.quant === "any" && ok) return BOOL_MODE.make(true);
+          if (node.quant === "all" && !ok) return BOOL_MODE.make(false);
+        }
+        return BOOL_MODE.make(node.quant === "all");
+      }
+
+      case "TAKE_FROM_GEN": {
+        const cnt = await evalExpr(node.countNode, scope);
+        const genVal = await evalExpr(node.genNode, scope);
+        if (cnt.type !== "int" || cnt.value < 0) throw new LanguageError("'take N from [gen]' requires a non-negative integer.", node.line, "Evaluator");
+        if (genVal.type !== "generator") throw new LanguageError(`'take N from [gen]' requires a generator (got '${typeNameOf(genVal)}').`, node.line, "Evaluator", "type");
+        const out: RuntimeValue[] = [];
+        for (let i = 0; i < cnt.value; i++) {
+          const step = await genVal.value.pullNext();
+          if (step.done) break;
+          out.push(step.value);
+        }
+        return { type: "list", value: out, displayValue: formatRuntimeValue({ type: "list", value: out }) };
+      }
+
+      case "NEXT_OF_GEN": {
+        const genVal = await evalExpr(node.genNode, scope);
+        if (genVal.type !== "generator") throw new LanguageError(`'next of [gen]' requires a generator (got '${typeNameOf(genVal)}').`, node.line, "Evaluator", "type");
+        const step = await genVal.value.pullNext();
+        if (step.done) throw new LanguageError("Generator has finished — no more values to yield.", node.line, "Evaluator", "stopIteration");
+        return step.value;
+      }
+
+      case "AFTER_DO_EXPR": {
+        const sec = await evalExpr(node.secondsNode, scope);
+        if (!isNumeric(sec)) throw new LanguageError("'after N seconds do ...' requires a number.", node.line, "Evaluator");
+        return scheduleTimer("after", sec.value, node.body, scope, null, node.line);
+      }
+
+      case "EVERY_DO_EXPR": {
+        const sec = await evalExpr(node.secondsNode, scope);
+        if (!isNumeric(sec)) throw new LanguageError("'every N seconds do ...' requires a number.", node.line, "Evaluator");
+        return scheduleTimer("every", sec.value, node.body, scope, node.untilNode, node.line);
+      }
+
       case "VAR_REF": {
-        const found = lookupVariable(scope, node.name);
+        const found = resolveLookupScope(scope, node.name);
         if (!found) {
           let hint = "";
           if (node.name === "true") hint = " Did you mean 'True'? Booleans are capitalized.";
@@ -1431,35 +1974,30 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           if (res !== null) return res;
         }
 
+        if (node.callee) {
+          const calleeVal = await evalExpr(node.callee, scope);
+          if (calleeVal.type !== "function") {
+            throw new LanguageError(`Cannot call a '${typeNameOf(calleeVal)}' value like a function.`, node.line, "Evaluator", "type");
+          }
+          const { positional, named } = await resolveCallArguments(node, scope);
+          return invokeFunctionValue(calleeVal, positional, named, node.line);
+        }
+
+        const varCell = resolveLookupScope(scope, name);
+        if (varCell && varCell.type === "function") {
+          const { positional, named } = await resolveCallArguments(node, scope);
+          return invokeFunctionValue({ type: "function", value: varCell.value as FunctionValueData, displayValue: varCell.displayValue }, positional, named, node.line);
+        }
+
         const fn = functions.get(name);
         if (!fn) throw new LanguageError(`Unknown function '${name}'. Functions must be defined before they're called.`, node.line, "Evaluator");
-        if (node.args.length !== fn.params.length) {
-          const w = fn.params.length === 1 ? "argument" : "arguments";
-          throw new LanguageError(`Function '${fn.name}' expects ${fn.params.length} ${w}, but got ${node.args.length}.`, node.line, "Evaluator");
-        }
-        if (callDepth >= MAX_CALL_DEPTH) {
-          throw new LanguageError(`Function '${fn.name}' called itself too many times (stopped at depth ${MAX_CALL_DEPTH} to prevent infinite recursion).`, node.line, "Evaluator");
-        }
-
-        const evaluatedArgs: RuntimeValue[] = [];
-        for (const argNode of node.args) evaluatedArgs.push(await evalExpr(argNode, scope));
-
-        const localScope: Scope = { vars: new Map(), parent: globalScopeObj };
-        for (let i = 0; i < fn.params.length; i++) writeVariable(localScope, fn.params[i], evaluatedArgs[i]);
-
-        callDepth++;
-        try {
-          const signal = await execBlock(fn.body, localScope, false);
-          if (signal && signal.kind === "return") return signal.value;
-          if (signal && signal.kind === "goto") {
-            throw new LanguageError(`Cannot jump to label '${signal.label}' outside function '${fn.name}'.`, signal.line, "Evaluator");
-          }
-        } finally {
-          callDepth--;
-          for (const cell of localScope.vars.values()) memory.delete(cell.address);
-        }
-
-        throw new LanguageError(`Function '${fn.name}' ended without returning a value. Every path must hit a 'return'.`, fn.line, "Evaluator");
+        const { positional, named } = await resolveCallArguments(node, scope);
+        const fnVal: Extract<RuntimeValue, { type: "function" }> = {
+          type: "function",
+          value: { name: fn.name, params: fn.params, paramSpecs: fn.paramSpecs, body: fn.body, closureScope: globalScopeObj, isGenerator: fn.isGenerator, line: fn.line },
+          displayValue: `<function ${fn.name}>`,
+        };
+        return invokeFunctionValue(fnVal, positional, named, node.line);
       }
     }
   }
@@ -1525,6 +2063,86 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           break;
         }
 
+        case "USE_GROUPS":
+          // Group activation is handled at parse time.
+          break;
+
+        case "GLOBAL_DECL":
+          if (!scope.globals) scope.globals = new Set();
+          for (const gName of stmt.names) scope.globals.add(gName);
+          break;
+
+        case "CONST_ASSIGN":
+          writeVariable(scope, stmt.name, await evalExpr(stmt.valueNode, scope), { isConstant: true, line: stmt.line });
+          break;
+
+        case "DECLARE_TYPED":
+          writeVariable(scope, stmt.name, await evalExpr(stmt.valueNode, scope), { declaredType: stmt.declaredType, line: stmt.line });
+          break;
+
+        case "ENUM_DECL": {
+          const namesList: RuntimeValue[] = [];
+          for (let ei = 0; ei < stmt.members.length; ei++) {
+            const mName = stmt.members[ei];
+            writeVariable(scope, mName, { type: "int", value: ei + 1, displayValue: String(ei + 1) }, { isConstant: true, line: stmt.line });
+            namesList.push({ type: "str", value: mName, displayValue: mName });
+          }
+          writeVariable(scope, stmt.enumName, { type: "list", value: namesList, displayValue: formatRuntimeValue({ type: "list", value: namesList }) }, { isConstant: true, line: stmt.line });
+          break;
+        }
+
+        case "DESTRUCTURE_ASSIGN": {
+          const vals: RuntimeValue[] = [];
+          for (const vn of stmt.valueNodes) vals.push(cloneValue(await evalExpr(vn, scope)));
+          if (stmt.targets.length === 1 && vals.length === 1) {
+            bindDestructure(stmt.targets[0], vals[0], scope, stmt.line);
+          } else if (vals.length === 1 && vals[0].type === "list") {
+            const wrapper: DestructureTarget = { kind: "list", items: stmt.targets };
+            bindDestructure(wrapper, vals[0], scope, stmt.line);
+          } else if (stmt.targets.length === vals.length) {
+            for (let di = 0; di < stmt.targets.length; di++) {
+              bindDestructure(stmt.targets[di], vals[di], scope, stmt.line);
+            }
+          } else {
+            throw new LanguageError(
+              `Destructuring count mismatch: ${stmt.targets.length} target${stmt.targets.length === 1 ? "" : "s"}, got ${vals.length} value${vals.length === 1 ? "" : "s"}.`,
+              stmt.line,
+              "Evaluator",
+            );
+          }
+          break;
+        }
+
+        case "YIELD_STMT": {
+          if (generatorYieldStack.length === 0) {
+            throw new LanguageError("'yield' can only run inside a generator function.", stmt.line, "Evaluator");
+          }
+          const yVal = await evalExpr(stmt.valueNode, scope);
+          await generatorYieldStack[generatorYieldStack.length - 1](yVal);
+          break;
+        }
+
+        case "AFTER_DO": {
+          const sec = await evalExpr(stmt.secondsNode, scope);
+          if (!isNumeric(sec)) throw new LanguageError("'after N seconds do ...' requires a number.", stmt.line, "Evaluator");
+          scheduleTimer("after", sec.value, stmt.body, scope, null, stmt.line);
+          break;
+        }
+
+        case "EVERY_DO": {
+          const sec = await evalExpr(stmt.secondsNode, scope);
+          if (!isNumeric(sec)) throw new LanguageError("'every N seconds do ...' requires a number.", stmt.line, "Evaluator");
+          scheduleTimer("every", sec.value, stmt.body, scope, stmt.untilNode, stmt.line);
+          break;
+        }
+
+        case "CANCEL_TIMER": {
+          const tv = await evalExpr(stmt.timerNode, scope);
+          if (tv.type !== "timer") throw new LanguageError(`'cancel' requires a timer value (got '${typeNameOf(tv)}').`, stmt.line, "Evaluator", "type");
+          tv.value.cancelled = true;
+          break;
+        }
+
         case "TRY_FAIL": {
           let caughtError: LanguageError | null = null;
           tryDepth++;
@@ -1537,13 +2155,39 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           } finally {
             tryDepth--;
           }
+          let handled = false;
           if (!pendingSignal && caughtError !== null) {
-            errorStack.push(caughtError.message);
+            const branches = stmt.failBranches && stmt.failBranches.length > 0
+              ? stmt.failBranches
+              : [{ kind: "any" as const, body: stmt.failBody, line: stmt.line }];
+            errorStack.push({ message: caughtError.message, kind: caughtError.kind ?? "runtime" });
             try {
-              pendingSignal = await execBlock(stmt.failBody, scope, isImport);
+              for (const fb of branches) {
+                let matches = false;
+                if (fb.kind === "any") matches = true;
+                else if (fb.kind === "contains" && fb.matchExpr) {
+                  const needle = formatRuntimeValue(await evalExpr(fb.matchExpr, scope), false);
+                  matches = caughtError.message.includes(needle);
+                } else if (fb.kind === "isKind" && fb.matchExpr) {
+                  const expectedKind = formatRuntimeValue(await evalExpr(fb.matchExpr, scope), false);
+                  matches = (caughtError.kind ?? "runtime") === expectedKind;
+                }
+                if (matches) {
+                  handled = true;
+                  pendingSignal = await execBlock(fb.body, scope, isImport);
+                  break;
+                }
+              }
             } finally {
               errorStack.pop();
             }
+          }
+          if (stmt.finallyBody) {
+            const finSignal = await execBlock(stmt.finallyBody, scope, isImport);
+            if (finSignal) pendingSignal = finSignal;
+          }
+          if (caughtError !== null && !handled && !pendingSignal) {
+            throw caughtError;
           }
           break;
         }
@@ -1552,6 +2196,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           for (const varName of stmt.names) {
             const cell = scope.vars.get(varName);
             if (!cell) throw new LanguageError(`Cannot delete '${varName}': no variable with that name exists in the current scope.`, stmt.line, "Evaluator");
+            if (cell.isConstant) throw new LanguageError(`Cannot delete constant '${varName}'.`, stmt.line, "Evaluator", "constant");
             scope.vars.delete(varName);
             memory.delete(cell.address);
           }
@@ -1561,7 +2206,27 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         case "SORT_IN_PLACE": {
           const t = await evalExpr(stmt.target, scope);
           if (t.type !== "list") throw new LanguageError(`'sort [list]' requires a list (got '${t.type}'). Use 'sorted [s]' to get a sorted list from a set.`, stmt.line, "Evaluator");
-          sortListInPlace(t, stmt.line, Boolean(stmt.descending));
+          if (stmt.keyFnNode) {
+            const keyFn = await evalExpr(stmt.keyFnNode, scope);
+            if (keyFn.type !== "function") throw new LanguageError(`'sort [list] by [fn]' requires a function (got '${typeNameOf(keyFn)}').`, stmt.line, "Evaluator", "type");
+            const keyed: Array<{ item: RuntimeValue; key: RuntimeValue }> = [];
+            for (const item of t.value) {
+              await tick();
+              keyed.push({ item, key: await invokeFunctionValue(keyFn, [cloneValue(item)], null, stmt.line) });
+            }
+            const desc = Boolean(stmt.descending);
+            keyed.sort((a, b) => {
+              const av = a.key.value as number | string;
+              const bv = b.key.value as number | string;
+              const cmp = av < bv ? -1 : av > bv ? 1 : 0;
+              return desc ? -cmp : cmp;
+            });
+            const sortedItems = keyed.map((k) => k.item);
+            t.value.length = 0;
+            for (const si of sortedItems) t.value.push(si);
+          } else {
+            sortListInPlace(t, stmt.line, Boolean(stmt.descending));
+          }
           break;
         }
 
@@ -1612,7 +2277,8 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         case "RAISE": {
           const msgVal = await evalExpr(stmt.messageNode, scope);
           const msgText = formatRuntimeValue(msgVal, false);
-          throw new LanguageError(msgText, stmt.line, "Evaluator");
+          const kindText = stmt.kindNode ? formatRuntimeValue(await evalExpr(stmt.kindNode, scope), false) : "runtime";
+          throw new LanguageError(msgText, stmt.line, "Evaluator", kindText);
         }
 
         case "SHOW_TABLE": {
@@ -1650,11 +2316,26 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           const targetVal = await evalExpr(stmt.targetNode, scope);
           let matched = false;
           for (const br of stmt.branches) {
-            for (const mv of br.matchValues) {
-              if (valuesEqual(targetVal, await evalExpr(mv, scope))) {
-                matched = true;
-                pendingSignal = await execBlock(br.body, scope, isImport);
-                break;
+            if (br.patterns && br.patterns.length > 0) {
+              for (const pat of br.patterns) {
+                const branchScope: Scope = { vars: new Map(), parent: scope };
+                if (await matchPattern(pat, targetVal, scope, branchScope, br.line)) {
+                  matched = true;
+                  try {
+                    pendingSignal = await execBlock(br.body, branchScope, isImport);
+                  } finally {
+                    for (const cell of branchScope.vars.values()) memory.delete(cell.address);
+                  }
+                  break;
+                }
+              }
+            } else {
+              for (const mv of br.matchValues) {
+                if (valuesEqual(targetVal, await evalExpr(mv, scope))) {
+                  matched = true;
+                  pendingSignal = await execBlock(br.body, scope, isImport);
+                  break;
+                }
               }
             }
             if (matched) break;
@@ -1986,9 +2667,20 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           break;
         }
 
-        case "FUNC_DEF":
+        case "FUNC_DEF": {
           functions.set(stmt.name, stmt);
+          const fnData: FunctionValueData = {
+            name: stmt.name,
+            params: stmt.params,
+            paramSpecs: stmt.paramSpecs,
+            body: stmt.body,
+            closureScope: scope,
+            isGenerator: stmt.isGenerator,
+            line: stmt.line,
+          };
+          writeVariable(scope, stmt.name, { type: "function", value: fnData, displayValue: `<function ${stmt.name}>` }, { line: stmt.line });
           break;
+        }
 
         case "RETURN":
           return { kind: "return", value: await evalExpr(stmt.valueNode, scope) };
@@ -2028,6 +2720,30 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
 
         case "FOR_EACH": {
           const iterVal = await evalExpr(stmt.iterExpr, scope);
+          if (iterVal.type === "generator") {
+            while (true) {
+              await tick();
+              const step = await iterVal.value.pullNext();
+              if (step.done) break;
+              if (stmt.destructureTarget) {
+                bindDestructure(stmt.destructureTarget, step.value, scope, stmt.line);
+              } else {
+                writeVariable(scope, stmt.varName, cloneValue(step.value), { line: stmt.line });
+              }
+              const signal = await execBlock(stmt.body, scope, isImport);
+              if (signal) {
+                if (signal.kind === "stop") {
+                  iterVal.value.close();
+                  break;
+                }
+                if (signal.kind === "skip") continue;
+                iterVal.value.close();
+                pendingSignal = signal;
+                break;
+              }
+            }
+            break;
+          }
           let rows: Array<{ key: RuntimeValue; value?: RuntimeValue }>;
           if (iterVal.type === "dict") {
             rows = iterVal.value.map((e) => ({ key: e.key, value: e.value }));
@@ -2038,15 +2754,19 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
             if (stmt.valueVarName) throw new LanguageError(`Two loop variables '${stmt.varName}, ${stmt.valueVarName}' require a dictionary.`, stmt.line, "Evaluator");
             rows = Array.from(iterVal.value, (ch) => ({ key: { type: "str", value: ch, displayValue: ch } }));
           } else {
-            throw new LanguageError(`'for each' requires a list, set, dictionary, or string (got '${iterVal.type}').`, stmt.line, "Evaluator");
+            throw new LanguageError(`'for each' requires a list, set, dictionary, generator, or string (got '${iterVal.type}').`, stmt.line, "Evaluator");
           }
 
           for (let idx = 0; idx < rows.length; idx++) {
             const row = rows[idx];
             await tick();
-            writeVariable(scope, stmt.varName, cloneValue(row.key));
-            if (stmt.valueVarName && row.value) writeVariable(scope, stmt.valueVarName, cloneValue(row.value));
-            if (stmt.posVarName) writeVariable(scope, stmt.posVarName, { type: "int", value: idx + 1, displayValue: String(idx + 1) });
+            if (stmt.destructureTarget) {
+              bindDestructure(stmt.destructureTarget, row.key, scope, stmt.line);
+            } else {
+              writeVariable(scope, stmt.varName, cloneValue(row.key), { line: stmt.line });
+              if (stmt.valueVarName && row.value) writeVariable(scope, stmt.valueVarName, cloneValue(row.value), { line: stmt.line });
+              if (stmt.posVarName) writeVariable(scope, stmt.posVarName, { type: "int", value: idx + 1, displayValue: String(idx + 1) }, { line: stmt.line });
+            }
             const signal = await execBlock(stmt.body, scope, isImport);
             if (signal) {
               if (signal.kind === "stop") break;
@@ -2112,7 +2832,17 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
     return null;
   }
 
-  await execBlock(statements, globalScopeObj, false);
+  try {
+    await execBlock(statements, globalScopeObj, false);
+    // Keep program running until all active timers finish or are cancelled
+    while (activeTimerPromises.length > 0) {
+      const batch = activeTimerPromises.splice(0, activeTimerPromises.length);
+      await Promise.all(batch);
+    }
+  } finally {
+    for (const tm of activeTimers) tm.cancelled = true;
+    activeTimers.clear();
+  }
 
   return {
     variables: snapshotGlobals(),

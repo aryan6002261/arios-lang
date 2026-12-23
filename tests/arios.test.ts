@@ -1047,3 +1047,163 @@ put topDone
     expect(lines).toEqual([1, 2, 4, 5]);
   });
 });
+
+describe("Arios Phase 1 (v13): functions, closures, destructuring, matching, generators, timers & rich errors", () => {
+  it("supports functions as values, inline arrows, closures, defaults, rest/spread, named args & multi-return", async () => {
+    const r = await run(`
+dbl(x) = x * 2
+op = dbl
+makeAdder(k) = x => x + k
+addFive = makeAdder(5)
+multiline = (a, b) => {
+    c = a + b
+    return c * 2
+}
+greet(who, greeting = "hi") = greeting + " " + who
+sumAll(...nums) = sum of [nums]
+pair() = {
+    return 10, 20
+}
+ops = [dbl, addFive]
+pa, pb = pair()
+print(type of [op], op(4), addFive(7), multiline(3, 4), ops[2](3))
+print(greet("Sam"), greet(who = "Ria", greeting = "yo"))
+print(sumAll(...[1, 2, 3, 4]), pa, pb)
+`);
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output).toEqual([
+      "function 8 12 14 8",
+      "hi Sam yo Ria",
+      "10 10 20",
+    ]);
+
+    // class, object, self, this, extends, super remain unreserved!
+    const oopFree = await run("class = 1\nobject = 2\nself = 3\nthis = 4\nextends = 5\nsuper = 6\nprint(class + object + self + this + extends + super)");
+    expect(oopFree.ok, oopFree.error?.message).toBe(true);
+    expect(oopFree.output).toEqual(["21"]);
+  });
+
+  it("supports map, filter, reduce, sort by, count where, and any/all with functions", async () => {
+    const r = await run(`
+nums = [1, 2, 3, 4]
+print(map [x => x * 2] over [nums])
+print(filter [nums] using [x => x > 2])
+print(reduce [nums] using [(acc, x) => acc + x] from 0)
+wordsList = ["pear", "fig", "apple"]
+sort [wordsList] by [w => length of [w]]
+print(wordsList)
+print(count [nums] where [x => x is even], any [nums] where [x => x > 3], all [nums] where [x => x > 0])
+`);
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output).toEqual([
+      "[2, 4, 6, 8]",
+      "[3, 4]",
+      "10",
+      '["fig", "pear", "apple"]',
+      "2 1 1",
+    ]);
+  });
+
+  it("supports global, constant, declare, enum, and destructuring", async () => {
+    const r = await run(`
+constant maxLives = 3
+declare scoreVal as integer = 10
+enum hues is red, green, blue
+tally = 0
+bump() = {
+    global tally
+    tally += 2
+    return tally
+}
+a, [b, c] = 1, [2, 3]
+hItem, ...rest = [10, 20, 30, 40]
+person = {"name": "Asha", "age": 19}
+{name, age} = person
+print(maxLives, scoreVal, red, green, blue, hues, bump(), tally)
+print(a, b, c, hItem, rest, name, age)
+pairsOut = []
+for each [x, y] in [[[1, 2], [3, 4]]] do add (x + y) to [pairsOut]
+print(pairsOut)
+`);
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output).toEqual([
+      '3 10 1 2 3 ["red", "green", "blue"] 2 2',
+      "1 2 3 10 [20, 30, 40] Asha 19",
+      "[3, 7]",
+    ]);
+
+    expect((await run("constant c = 1\nc = 2")).error?.message).toMatch(/constant/i);
+    expect((await run("constant c = 1\ndelete [c]")).error?.message).toMatch(/constant/i);
+    expect((await run('declare age as integer = 5\nage = "hi"')).error?.message).toMatch(/declared as 'integer'/i);
+    expect((await run("global x")).error?.message).toMatch(/inside a function/i);
+    expect((await run('p = {"name": "A"}\n{name, city} = p')).error?.message).toMatch(/Missing key 'city'/i);
+  });
+
+  it("supports extended pattern matching, lazy generators, timers, and rich errors", async () => {
+    const match = await run(`
+evalPat(v) = {
+    choose [v] {
+        when 1 then return "one"
+        when 2, 3 then return "twoThree"
+        when [a, b] then return a + b
+        when [h, ...rest] then return length of [rest]
+        when {"name": nm} then return "hi " + nm
+        when text then return "isText"
+        when x and x > 10 then return "big"
+        else return "other"
+    }
+}
+print(evalPat(1), evalPat(3), evalPat([4, 5]), evalPat([1, 2, 3, 4]), evalPat({"name": "Sam"}), evalPat("abc"), evalPat(25), evalPat(0))
+`);
+    expect(match.ok, match.error?.message).toBe(true);
+    expect(match.output).toEqual(["one twoThree 9 3 hi Sam isText big other"]);
+
+    const gen = await run(`
+countdown(k) = {
+    cur = k
+    while cur >= 1 do {
+        yield cur
+        cur--
+    }
+    return nothing
+}
+g = countdown(4)
+print(next of [g], take 2 from [g], next of [g])
+`);
+    expect(gen.ok, gen.error?.message).toBe(true);
+    expect(gen.output).toEqual(["4 [3, 2] 1"]);
+
+    const genDone = await run("one() = { yield 1; return nothing }\ng = one()\na = next of [g]\nb = next of [g]");
+    expect(genDone.ok).toBe(false);
+    expect(genDone.error?.message).toMatch(/finished/i);
+
+    const timer = await run(`
+ticks = 0
+t = after 5 seconds do put NEVER
+cancel [t]
+every 0.05 seconds do { ticks++; put t[ticks] } until ticks >= 2
+`);
+    expect(timer.ok, timer.error?.message).toBe(true);
+    expect(timer.output).toEqual(["t1", "t2"]);
+
+    const timerFast = await run("every 0.01 seconds do put fast");
+    expect(timerFast.ok).toBe(false);
+    expect(timerFast.error?.message).toMatch(/0\.05/);
+
+    const errRes = await run(`
+try {
+    raise "missing file" kind "notFound"
+} fail if "zero" in error do {
+    put wrong
+} fail if kind of error is "notFound" do {
+    put [kind of error]: [error]
+} fail if error do {
+    put fallback
+} finally {
+    put alwaysRan
+}
+`);
+    expect(errRes.ok, errRes.error?.message).toBe(true);
+    expect(errRes.output).toEqual(["notFound: missing file", "alwaysRan"]);
+  });
+});

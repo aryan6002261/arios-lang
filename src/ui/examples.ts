@@ -453,6 +453,97 @@ put time: [current time]
 wait 0.1 seconds
 put done waiting!`,
 
+  functionToolkit: `<-- Function Toolkit: functions as values, closures, defaults, spread, named args, map/filter/reduce -->
+makeAdder(stepVal) = x => x + stepVal
+addTen = makeAdder(10)
+greet(who, greeting = "hi") = greeting + ", " + who
+sumAll(...nums) = sum of [nums]
+ops = [x => x * 2, addTen]
+put type: [type of [addTen]], call: [ops[1](5)], closure: [addTen(7)]
+put greet: [greet(who = "Sam", greeting = "yo")]
+put spread: [sumAll(...[1, 2, 3, 4])]
+nums = [1, 2, 3, 4, 5]
+put doubled: [map [x => x * 2] over [nums]]
+put big: [filter [nums] using [x => x > 2]]
+put reduced: [reduce [nums] using [(acc, x) => acc + x] from 0]`,
+
+  patternCalc: `<-- Pattern-Matching Calculator (extended choose) -->
+runOp(expr) = {
+    choose [expr] {
+        when ["+", a, b] then return a + b
+        when ["-", a, b] then return a - b
+        when ["*", a, b] then return a * b
+        when {"name": nm} then return "hello " + nm
+        when x and x is number then return x * x
+        else return nothing
+    }
+}
+put add: [runOp(["+", 10, 5])]
+put mul: [runOp(["*", 3, 7])]
+put dict: [runOp({"name": "Asha"})]
+put num: [runOp(6)]`,
+
+  v13ScopeTypes: `<-- Scope, Constants, Typed Variables & Enum -->
+constant maxLives = 3
+declare age as integer = 18
+enum hues is red, green, blue
+tally = 0
+bump() = {
+    global tally
+    tally++
+    return tally
+}
+put const: [maxLives], typed: [age] ([type of [age]])
+put enum: [red], [green], [blue], [hues]
+put global bump: [bump()], tally=[tally]`,
+
+  v13Destructuring: `<-- Destructuring & Multi-Return -->
+pairFn() = {
+    return 10, 20
+}
+px, py = pairFn()
+headItem, ...rest = [1, 2, 3, 4]
+person = {"name": "Ria", "years": 15}
+{name, years} = person
+put pair: [px], [py]
+put rest: [headItem], [rest]
+put person: [name] is [years]
+for each [a, b] in [[[1, 10], [2, 20]]] do put [a] -> [b]`,
+
+  v13Generators: `<-- Lazy Generators: yield, take N from, next of, for each -->
+countdown(start) = {
+    cur = start
+    while cur >= 1 do {
+        yield cur
+        cur--
+    }
+    return nothing
+}
+g = countdown(5)
+put first two: [next of [g]], [next of [g]]
+put rest: [take 3 from [g]]
+for each val in countdown(3) do put lazy [val]`,
+
+  v13Timers: `<-- Timers: after / every / cancel -->
+ticks = 0
+t = after 5 seconds do put never
+cancel [t]
+after 0.02 seconds do put fired once!
+every 0.05 seconds do { ticks++; put tick [ticks] } until ticks >= 2`,
+
+  v13RichErrors: `<-- Rich Errors: raise kind, multiple fail branches & finally -->
+try {
+    raise "item missing" kind "notFound"
+} fail if "zero" in error do {
+    put zero error
+} fail if kind of error is "notFound" do {
+    put caught [kind of error]: [error]
+} fail if error do {
+    put fallback: [error]
+} finally {
+    put finally always ran!
+}`,
+
   v12GotoJump: `<-- Jump & Goto Example -->
 stepNum = 1
 jump again
@@ -619,6 +710,36 @@ helper() = {
     return 1
 }
 goto insideFn`,
+
+  errReassignConst: `<-- Fail: cannot reassign a constant -->
+constant limit = 10
+limit = 20`,
+
+  errTypedMismatch: `<-- Fail: wrong type assigned to declared variable -->
+declare age as integer = 18
+age = "eighteen"`,
+
+  errGlobalTopLevel: `<-- Fail: global cannot be used at top level -->
+global x`,
+
+  errMissingDestructKey: `<-- Fail: missing dictionary key during destructuring -->
+person = {"name": "Asha"}
+{name, city} = person`,
+
+  errGenFinished: `<-- Fail: pulling past the end of a generator -->
+oneVal() = {
+    yield 1
+    return nothing
+}
+g = oneVal()
+a = next of [g]
+b = next of [g]`,
+
+  errTimerTooFast: `<-- Fail: every timer interval minimum is 0.05s -->
+every 0.01 seconds do put fast`,
+
+  errYieldOutsideFn: `<-- Fail: yield can only be used inside a function -->
+yield 5`,
 
   errRaiseError: `<-- Fail: uncaught raise stops with line number -->
 raise "something went wrong"`,

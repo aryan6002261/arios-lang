@@ -2,7 +2,7 @@ import { runProgramAsync } from "./interpreter/index.js";
 import type { RunResult, StepInfo } from "./interpreter/index.js";
 
 export type WorkerIncomingMessage =
-  | { type: "run"; code: string; stepMode: boolean }
+  | { type: "run"; code: string; stepMode: boolean; practiceMode?: boolean }
   | { type: "inputResponse"; id: number; value: string }
   | { type: "confirmImportResponse"; id: number; allowed: boolean }
   | { type: "loadImportResponse"; id: number; source?: string; error?: string }
@@ -128,6 +128,7 @@ workerScope.onmessage = (event: MessageEvent<WorkerIncomingMessage>): void => {
       shouldStop(): boolean {
         return false;
       },
+      practiceMode: Boolean(msg.practiceMode),
       yieldToUI: false,
     }).then((result) => {
       workerScope.postMessage({ type: "done", result });

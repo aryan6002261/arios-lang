@@ -10,9 +10,53 @@
  *   - Tutorial data (src/ui/tutorialData.ts)
  */
 
+export type KeywordGroup =
+  | "core"
+  | "data"
+  | "charts"
+  | "dsa"
+  | "math"
+  | "text"
+  | "storage"
+  | "test"
+  | "graphics"
+  | "sound"
+  | "forms";
+
+export const ALL_OPTIONAL_GROUPS: readonly KeywordGroup[] = [
+  "data",
+  "charts",
+  "dsa",
+  "math",
+  "text",
+  "storage",
+  "test",
+  "graphics",
+  "sound",
+  "forms",
+];
+
+export const OPTIONAL_GROUP_SET: ReadonlySet<string> = new Set<string>(ALL_OPTIONAL_GROUPS);
+
+export const PRACTICE_MODE_SOLVERS: ReadonlySet<string> = new Set<string>([
+  "shortest path",
+  "minimum spanning tree",
+  "topological order",
+  "connected parts",
+  "edit distance",
+  "longest common subsequence",
+  "longest increasing run",
+  "maximum subarray sum",
+  "binary search for",
+  "prefix sums",
+  "prime factors",
+  "nth fibonacci",
+]);
+
 export interface KeywordEntry {
   name: string;
   category: string;
+  group?: KeywordGroup;
   words: readonly string[];
   syntax: string;
   description: string;
@@ -1661,6 +1705,158 @@ export const KEYWORD_ENTRIES: readonly KeywordEntry[] = [
     result: "1\n2",
     phrases: ["jump to", "branch to label", "go to"],
   },
+
+  // --- Phase 1 (v13): Core Language ---
+  {
+    name: "use",
+    category: "Keyword Groups",
+    words: ["use"],
+    syntax: "use data, charts  (or: use all)",
+    description: "Turns on optional keyword groups at the top of a program.",
+    example: "use all\nput groups enabled",
+    result: "groups enabled",
+    phrases: ["enable group", "turn on library", "activate keywords", "use data", "use charts", "use all"],
+  },
+  {
+    name: "map",
+    category: "Functions & Higher-Order",
+    words: ["map", "over"],
+    syntax: "map [fn] over [list|set|dict]",
+    description: "Transforms every item using a function or inline arrow (returns a list).",
+    example: "nums = [1, 2, 3]\nprint(map [x => x * 2] over [nums])",
+    result: "[2, 4, 6]",
+    phrases: ["transform list", "apply function to all", "arrow function", "lambda"],
+  },
+  {
+    name: "filter",
+    category: "Functions & Higher-Order",
+    words: ["filter", "using"],
+    syntax: "filter [list|set|dict] using [fn]",
+    description: "Keeps only items where the function returns true.",
+    example: "nums = [1, 2, 3, 4]\nprint(filter [nums] using [x => x > 2])",
+    result: "[3, 4]",
+    phrases: ["select matching", "keep items", "predicate filter"],
+  },
+  {
+    name: "reduce",
+    category: "Functions & Higher-Order",
+    words: ["reduce", "using"],
+    syntax: "reduce [list|set|dict] using [fn] [from start]",
+    description: "Combines items left-to-right with a two-argument function.",
+    example: "nums = [1, 2, 3, 4]\nprint(reduce [nums] using [(acc, x) => acc + x] from 0)",
+    result: "10",
+    phrases: ["fold", "accumulate", "combine into one"],
+  },
+  {
+    name: "global",
+    category: "Functions & Scope",
+    words: ["global"],
+    syntax: "global varName",
+    description: "Lets a function reassign a top-level variable (error at top level).",
+    example: "tally = 0\nbump() = {\n    global tally\n    tally++\n    return tally\n}\nprint(bump(), tally)",
+    result: "1 1",
+    phrases: ["modify global", "outer variable", "top level variable"],
+  },
+  {
+    name: "constant",
+    category: "Functions & Scope",
+    words: ["constant"],
+    syntax: "constant name = value",
+    description: "Creates a read-only variable that cannot be reassigned or deleted.",
+    example: "constant maxLives = 3\nprint(maxLives)",
+    result: "3",
+    phrases: ["const", "immutable", "final", "readonly", "cannot change"],
+  },
+  {
+    name: "declare",
+    category: "Functions & Scope",
+    words: ["declare"],
+    syntax: "declare age as integer = 5",
+    description: "Creates a typed variable that rejects wrong-type assignments.",
+    example: "declare age as integer = 18\nprint(age, type of [age])",
+    result: "18 integer",
+    phrases: ["typed variable", "type annotation", "strict type"],
+  },
+  {
+    name: "enum",
+    category: "Values & Types",
+    words: ["enum"],
+    syntax: "enum colors is red, green, blue",
+    description: "Creates numbered constants (1, 2, 3...) and a list of their names.",
+    example: "enum hues is red, green, blue\nprint(red, green, hues)",
+    result: "1 2 [\"red\", \"green\", \"blue\"]",
+    phrases: ["enumeration", "named constants", "choices list"],
+  },
+  {
+    name: "yield",
+    category: "Generators & Timers",
+    words: ["yield"],
+    syntax: "yield expr",
+    description: "Makes a function a lazy generator that produces values one at a time.",
+    example: "numsGen(k) = {\n    i = 1\n    while i <= k do {\n        yield i\n        i++\n    }\n    return nothing\n}\nprint(take 3 from [numsGen(5)])",
+    result: "[1, 2, 3]",
+    phrases: ["generator", "lazy sequence", "produce value", "iterator"],
+  },
+  {
+    name: "next of",
+    category: "Generators & Timers",
+    words: ["next"],
+    syntax: "next of [gen]",
+    description: "Pulls the next value from a generator (errors if finished).",
+    example: "pairGen() = {\n    yield 10\n    yield 20\n    return nothing\n}\ng = pairGen()\nprint(next of [g], next of [g])",
+    result: "10 20",
+    phrases: ["advance generator", "next item", "pull value"],
+  },
+  {
+    name: "after",
+    category: "Generators & Timers",
+    words: ["after"],
+    syntax: "after 2 seconds do ...",
+    description: "Schedules code to run once after a delay and returns a timer value.",
+    example: "after 0.01 seconds do put later!",
+    result: "later!",
+    phrases: ["settimeout", "delay action", "schedule once", "timer"],
+  },
+  {
+    name: "every",
+    category: "Generators & Timers",
+    words: ["every"],
+    syntax: "every 0.5 seconds do ... [until cond]",
+    description: "Runs code repeatedly on an interval (min 0.05s) until cond or cancel.",
+    example: "ticks = 0\nevery 0.05 seconds do { ticks++; put tick [ticks] } until ticks >= 2",
+    result: "tick 1\ntick 2",
+    phrases: ["setinterval", "repeat timer", "periodic", "interval"],
+  },
+  {
+    name: "cancel",
+    category: "Generators & Timers",
+    words: ["cancel"],
+    syntax: "cancel [timer]",
+    description: "Stops a running timer created by after or every.",
+    example: "t = after 5 seconds do put never\ncancel [t]\nput cancelled",
+    result: "cancelled",
+    phrases: ["stop timer", "clear timeout", "clear interval"],
+  },
+  {
+    name: "finally",
+    category: "Decisions & Flow",
+    words: ["finally"],
+    syntax: "try { ... } fail if error do { ... } finally { ... }",
+    description: "Always runs after try and any matching fail block.",
+    example: "try put ok fail if error do put err finally put always",
+    result: "ok\nalways",
+    phrases: ["always run", "cleanup", "try finally"],
+  },
+  {
+    name: "kind of",
+    category: "Decisions & Flow",
+    words: ["kind"],
+    syntax: "raise \"msg\" kind \"notFound\" / fail if kind of error is \"notFound\" do ...",
+    description: "Attaches or inspects an error's kind tag (default 'runtime').",
+    example: "try {\n    raise \"missing\" kind \"notFound\"\n} fail if kind of error is \"notFound\" do {\n    put [kind of error]: [error]\n}",
+    result: "notFound: missing",
+    phrases: ["error type", "error kind", "catch specific error"],
+  },
 ];
 
 function buildAllKeywordWords(): ReadonlySet<string> {
@@ -1671,11 +1867,38 @@ function buildAllKeywordWords(): ReadonlySet<string> {
   return words;
 }
 
+export const CORE_KEYWORD_WORDS: ReadonlySet<string> = new Set<string>(
+  KEYWORD_ENTRIES.filter((e) => !e.group || e.group === "core").flatMap((e) => e.words),
+);
+
+export const OPTIONAL_WORD_GROUPS: ReadonlyMap<string, KeywordGroup[]> = (() => {
+  const map = new Map<string, KeywordGroup[]>();
+  for (const entry of KEYWORD_ENTRIES) {
+    if (!entry.group || entry.group === "core") continue;
+    for (const w of entry.words) {
+      if (CORE_KEYWORD_WORDS.has(w)) continue;
+      const list = map.get(w) ?? [];
+      if (!list.includes(entry.group)) list.push(entry.group);
+      map.set(w, list);
+    }
+  }
+  return map;
+})();
+
 export const ALL_KEYWORD_WORDS: ReadonlySet<string> = buildAllKeywordWords();
 
 export const RESERVED_KEYWORDS: ReadonlySet<string> = new Set<string>(
-  [...ALL_KEYWORD_WORDS].filter((w) => !NON_RESERVED_OPERATOR_WORDS.has(w)),
+  [...CORE_KEYWORD_WORDS].filter((w) => !NON_RESERVED_OPERATOR_WORDS.has(w)),
 );
+
+export function isWordReserved(word: string, activeGroups?: ReadonlySet<string>): boolean {
+  if (NON_RESERVED_OPERATOR_WORDS.has(word)) return false;
+  if (CORE_KEYWORD_WORDS.has(word)) return true;
+  if (!activeGroups || activeGroups.size === 0) return false;
+  const groups = OPTIONAL_WORD_GROUPS.get(word);
+  if (!groups) return false;
+  return groups.some((g) => activeGroups.has(g));
+}
 
 // Single-letter "n" stays un-escapable so \n always means newline.
 export const ESCAPABLE_KEYWORDS: ReadonlySet<string> = new Set<string>(

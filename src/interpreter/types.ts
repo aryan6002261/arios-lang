@@ -35,6 +35,8 @@ export type TokenType =
   | "XNOR"
   | "IS"
   | "COMPOUND_ASSIGN"
+  | "ELLIPSIS"
+  | "FAT_ARROW"
   | "SLASH_SLASH"
   | "STAR_STAR"
   | "PLUS_PLUS"
@@ -98,6 +100,47 @@ export interface DictEntry {
   value: RuntimeValue;
 }
 
+export type DeclaredType =
+  | "integer"
+  | "decimal"
+  | "number"
+  | "text"
+  | "list"
+  | "set"
+  | "dictionary"
+  | "function"
+  | "truth";
+
+export interface FunctionParamSpec {
+  name: string;
+  defaultExpr?: ExprNode;
+  isRest?: boolean;
+}
+
+export interface GeneratorState {
+  id: number;
+  done: boolean;
+  started: boolean;
+  pullNext: () => Promise<{ done: true } | { done: false; value: RuntimeValue }>;
+  close: () => void;
+}
+
+export interface TimerState {
+  id: number;
+  kind: "after" | "every";
+  cancelled: boolean;
+}
+
+export interface FunctionValueData {
+  name: string;
+  params: string[];
+  paramSpecs?: FunctionParamSpec[];
+  body: StmtNode[];
+  closureScope: Scope;
+  isGenerator?: boolean;
+  line: number;
+}
+
 export type RuntimeValue =
   | { type: "int"; value: number; displayValue: string }
   | { type: "float"; value: number; displayValue: string }
@@ -106,20 +149,26 @@ export type RuntimeValue =
   | { type: "nothing"; value: null; displayValue: string }
   | { type: "list"; value: RuntimeValue[]; displayValue: string }
   | { type: "set"; value: RuntimeValue[]; keys: Set<string>; displayValue: string }
-  | { type: "dict"; value: DictEntry[]; displayValue: string };
+  | { type: "dict"; value: DictEntry[]; displayValue: string }
+  | { type: "function"; value: FunctionValueData; displayValue: string }
+  | { type: "generator"; value: GeneratorState; displayValue: string }
+  | { type: "timer"; value: TimerState; displayValue: string };
 
 export interface VariableCell {
   name: string;
   address: number;
   type: RuntimeValue["type"];
-  value: number | string | boolean | null | RuntimeValue[] | DictEntry[];
+  value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | FunctionValueData | GeneratorState | TimerState;
   keys?: Set<string>;
+  isConstant?: boolean;
+  declaredType?: DeclaredType;
   displayValue: string;
 }
 
 export interface Scope {
   vars: Map<string, VariableCell>;
   parent: Scope | null;
+  globals?: Set<string>;
 }
 
 export interface VariableSnapshot {
@@ -164,6 +213,7 @@ export interface RunOptions {
   onConfirmImportUrl?: ((url: string) => Promise<boolean>) | null;
   shouldStop?: () => boolean;
   yieldToUI?: boolean;
+  practiceMode?: boolean;
 }
 
 export interface EvaluateResult {
@@ -221,6 +271,8 @@ export type NumberPropOp =
   | "is not set"
   | "is dictionary"
   | "is not dictionary"
+  | "is function"
+  | "is not function"
   | "is nothing"
   | "is not nothing";
 
@@ -262,6 +314,17 @@ export type ExprNode =
   | { type: "DEREF"; operand: ExprNode; line: number }
   | { type: "VAR_REF"; name: string; line: number }
   | { type: "ERROR_REF"; line: number }
+  | { type: "ERROR_KIND_REF"; line: number }
+  | { type: "LAMBDA"; paramSpecs: FunctionParamSpec[]; body: StmtNode[]; line: number }
+  | { type: "MAP_OVER"; fnNode: ExprNode; target: ExprNode; line: number }
+  | { type: "FILTER_USING"; target: ExprNode; fnNode: ExprNode; line: number }
+  | { type: "REDUCE_USING"; target: ExprNode; fnNode: ExprNode; initNode: ExprNode | null; line: number }
+  | { type: "COUNT_WHERE_FN"; target: ExprNode; fnNode: ExprNode; line: number }
+  | { type: "QUANTIFIER_FN"; quant: "any" | "all"; target: ExprNode; fnNode: ExprNode; line: number }
+  | { type: "TAKE_FROM_GEN"; countNode: ExprNode; genNode: ExprNode; line: number }
+  | { type: "NEXT_OF_GEN"; genNode: ExprNode; line: number }
+  | { type: "AFTER_DO_EXPR"; secondsNode: ExprNode; body: StmtNode[]; line: number }
+  | { type: "EVERY_DO_EXPR"; secondsNode: ExprNode; body: StmtNode[]; untilNode: ExprNode | null; line: number }
   | { type: "UNARY_NEG"; operand: ExprNode; line: number }
   | { type: "UNARY_POS"; operand: ExprNode; line: number }
   | { type: "UNARY_NOT"; operand: ExprNode; line: number }
@@ -346,9 +409,35 @@ export type ExprNode =
   | { type: "GCD_OF"; a: ExprNode; b: ExprNode; line: number }
   | { type: "FACTORIAL_OF"; n: ExprNode; line: number }
   | { type: "DIGITS_OF"; n: ExprNode; line: number }
-  | { type: "CALL"; name: string; args: ExprNode[]; line: number };
+  | { type: "CALL"; name: string; callee?: ExprNode; args: ExprNode[]; callArgs?: CallArg[]; line: number };
 
 export type MutationTargetNode = Extract<ExprNode, { type: "VAR_REF" | "INDEX" }>;
+
+export type DestructureTarget =
+  | { kind: "var"; name: string }
+  | { kind: "rest"; name: string }
+  | { kind: "list"; items: DestructureTarget[] }
+  | { kind: "dict"; keys: string[] };
+
+export type PatternNode =
+  | { kind: "value"; expr: ExprNode }
+  | { kind: "type"; typeName: DeclaredType | "nothing" }
+  | { kind: "bind"; name: string; guard?: ExprNode }
+  | { kind: "list"; items: PatternNode[]; restName?: string }
+  | { kind: "dict"; entries: Array<{ key: string; pattern: PatternNode }> };
+
+export interface CallArg {
+  value: ExprNode;
+  spread?: boolean;
+  named?: string;
+}
+
+export interface FailBranch {
+  kind: "any" | "contains" | "isKind";
+  matchExpr?: ExprNode;
+  body: StmtNode[];
+  line: number;
+}
 
 export interface IfBranch {
   condition: ExprNode;
@@ -360,17 +449,30 @@ export interface FuncDefNode {
   type: "FUNC_DEF";
   name: string;
   params: string[];
+  paramSpecs?: FunctionParamSpec[];
   body: StmtNode[];
+  isGenerator?: boolean;
   line: number;
 }
 
 export interface ChooseBranch {
   matchValues: ExprNode[];
+  patterns?: PatternNode[];
   body: StmtNode[];
   line: number;
 }
 
 export type StmtNode =
+  | { type: "USE_GROUPS"; groups: string[]; line: number }
+  | { type: "GLOBAL_DECL"; names: string[]; line: number }
+  | { type: "CONST_ASSIGN"; name: string; valueNode: ExprNode; line: number }
+  | { type: "DECLARE_TYPED"; name: string; declaredType: DeclaredType; valueNode: ExprNode; line: number }
+  | { type: "ENUM_DECL"; enumName: string; members: string[]; line: number }
+  | { type: "DESTRUCTURE_ASSIGN"; targets: DestructureTarget[]; valueNodes: ExprNode[]; line: number }
+  | { type: "YIELD_STMT"; valueNode: ExprNode; line: number }
+  | { type: "AFTER_DO"; secondsNode: ExprNode; body: StmtNode[]; line: number }
+  | { type: "EVERY_DO"; secondsNode: ExprNode; body: StmtNode[]; untilNode: ExprNode | null; line: number }
+  | { type: "CANCEL_TIMER"; timerNode: ExprNode; line: number }
   | { type: "IMPORT"; target: string; line: number }
   | { type: "ASSIGNMENT"; name: string; valueNode: ExprNode; line: number }
   | { type: "MULTI_ASSIGN"; targets: string[]; valueNodes: ExprNode[]; line: number }
@@ -383,13 +485,13 @@ export type StmtNode =
   | { type: "CLEAR_OUTPUT"; line: number }
   | { type: "SHOW_TABLE"; target: ExprNode; line: number }
   | { type: "WAIT_SECONDS"; secondsNode: ExprNode; line: number }
-  | { type: "RAISE"; messageNode: ExprNode; line: number }
+  | { type: "RAISE"; messageNode: ExprNode; kindNode?: ExprNode | null; line: number }
   | { type: "JUMP_LABEL"; label: string; line: number }
   | { type: "GOTO"; label: string; line: number }
   | { type: "GET"; beforeText: string; afterText: string; varName: string; convertAs?: ConvertKind; line: number }
   | { type: "CALL_STMT"; call: Extract<ExprNode, { type: "CALL" }>; line: number }
   | { type: "INPUT_UNTIL"; stmt: StmtNode; condition: ExprNode; line: number }
-  | { type: "TRY_FAIL"; tryBody: StmtNode[]; failBody: StmtNode[]; line: number }
+  | { type: "TRY_FAIL"; tryBody: StmtNode[]; failBody: StmtNode[]; failBranches?: FailBranch[]; finallyBody?: StmtNode[] | null; line: number }
   | { type: "DELETE_VARS"; names: string[]; line: number }
   | { type: "ADD_TO"; valueNode: ExprNode; countNode: ExprNode | null; target: MutationTargetNode; indexNode: ExprNode | null; asValueNode: ExprNode | null; line: number }
   | { type: "ADD_EVERY_TO"; sourceNode: ExprNode; target: MutationTargetNode; line: number }
@@ -401,7 +503,7 @@ export type StmtNode =
   | { type: "SWAP_IN_LIST"; iNode: ExprNode; jNode: ExprNode; target: MutationTargetNode; line: number }
   | { type: "SWAP_VARS"; aName: string; bName: string; line: number }
   | { type: "CLEAR_TARGET"; target: MutationTargetNode; line: number }
-  | { type: "SORT_IN_PLACE"; target: MutationTargetNode; descending?: boolean; line: number }
+  | { type: "SORT_IN_PLACE"; target: MutationTargetNode; descending?: boolean; keyFnNode?: ExprNode | null; line: number }
   | { type: "REVERSE_IN_PLACE"; target: MutationTargetNode; line: number }
   | { type: "INC_DEC"; name: string; op: "++" | "--"; line: number }
   | FuncDefNode
@@ -412,7 +514,7 @@ export type StmtNode =
   | { type: "CHOOSE"; targetNode: ExprNode; branches: ChooseBranch[]; elseBody: StmtNode[] | null; line: number }
   | { type: "REPEAT_TIMES"; countNode: ExprNode; body: StmtNode[]; line: number }
   | { type: "WHILE"; condition: ExprNode; body: StmtNode[]; line: number }
-  | { type: "FOR_EACH"; varName: string; valueVarName?: string; posVarName?: string; iterExpr: ExprNode; body: StmtNode[]; line: number }
+  | { type: "FOR_EACH"; varName: string; valueVarName?: string; posVarName?: string; destructureTarget?: DestructureTarget; iterExpr: ExprNode; body: StmtNode[]; line: number }
   | { type: "FOR"; counters: string[]; startExpr: ExprNode; endExpr: ExprNode; body: StmtNode[]; line: number };
 
 export type FlowSignal =
