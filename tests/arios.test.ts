@@ -1649,3 +1649,59 @@ describe("Arios v17 (Phase 5): Closure Compiler Parity & Benchmarks", () => {
     expect(forced.engineUsed).toBe("interpreter");
   });
 });
+
+describe("Arios v18 (Phase 6): Graphics, Sound & Forms", () => {
+  it("gates graphics, sound, and forms keywords behind 'use' and dispatches commands cleanly", async () => {
+    expect((await run("new canvas 200 by 100")).error?.message).toMatch(/needs: use graphics/i);
+    expect((await run('play note "C4" for 1 seconds')).error?.message).toMatch(/needs: use sound/i);
+    expect((await run('add label "hi"')).error?.message).toMatch(/needs: use forms/i);
+    expect((await run('use sound\nplay note "H9" for 0.5 seconds')).error?.message).toMatch(/Invalid musical note/i);
+
+    const canvasCmds: string[] = [];
+    const soundCmds: string[] = [];
+    const formWidgets: string[] = [];
+    let evIdx = 0;
+    const events: Array<{ kind: "change"; varName: string; value: string | number | boolean } | { kind: "click"; handlerId: number } | { kind: "stop" }> = [
+      { kind: "change", varName: "userName", value: "Maya" },
+      { kind: "click", handlerId: 1 },
+      { kind: "click", handlerId: 2 },
+    ];
+
+    const r = await run(
+      `
+use graphics, sound, forms
+new canvas 300 by 200
+fill canvas with "white"
+draw circle at 50, 60 radius 20 colored "red" filled
+draw rectangle at 10, 10 size 40 by 30 colored "blue"
+draw line from 1, 1 to 100, 100 colored "black" width 2
+draw text "hi" at 20, 20 size 14 colored "black"
+draw polygon [[[10, 10], [40, 10], [25, 40]]] colored "green" filled
+draw image of [[[0, 255], [255, 0]]]
+clear canvas
+play tone 440 for 0.2 seconds
+play note "C4" for 0.3 seconds
+play notes [["C4", "E4", "G4"]] at tempo 120
+stop sound
+add label "Hi!"
+add textbox "Name" as [userName]
+add slider "Speed" from 1 to 10 as [speed]
+add checkbox "On" as [flag]
+add dropdown "Color" with [["red", "blue"]] as [clr]
+add button "SayHi" do put hello [userName]!
+add button "Quit" do exit
+`,
+      {
+        onCanvasCommand: (cmd) => { canvasCmds.push(cmd.kind); },
+        onSoundCommand: (cmd) => { soundCmds.push(cmd.kind); },
+        onFormAdd: (spec) => { formWidgets.push(spec.kind); },
+        onWaitFormEvent: async () => events[evIdx++] ?? { kind: "stop" },
+      },
+    );
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(canvasCmds).toEqual(["new", "fill", "circle", "rect", "line", "text", "polygon", "image", "clear"]);
+    expect(soundCmds).toEqual(["tone", "note", "notes", "stop"]);
+    expect(formWidgets).toEqual(["label", "textbox", "slider", "checkbox", "dropdown", "button", "button"]);
+    expect(r.output).toEqual(["hello Maya!"]);
+  });
+});

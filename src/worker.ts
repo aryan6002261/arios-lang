@@ -1,5 +1,5 @@
 import { runProgramAsync } from "./interpreter/index.js";
-import type { ChartPayload, ProfileLineStat, RunResult, StepInfo, TestCaseReport } from "./interpreter/index.js";
+import type { CanvasCommand, ChartPayload, FormWidgetSpec, ProfileLineStat, RunResult, SoundCommand, StepInfo, TestCaseReport } from "./interpreter/index.js";
 
 export type WorkerIncomingMessage =
   | {
@@ -18,6 +18,7 @@ export type WorkerIncomingMessage =
   | { type: "pickCsvResponse"; id: number; csv?: string; error?: string }
   | { type: "storageResponse"; id: number; value?: string | null; list?: string[]; allowed?: boolean; error?: string }
   | { type: "pickTextFileResponse"; id: number; text?: string; error?: string }
+  | { type: "formEvent"; event: { kind: "click"; handlerId: number } | { kind: "change"; varName: string; value: string | number | boolean } | { kind: "stop" } }
   | { type: "stepNext" }
   | { type: "stepContinue" };
 
@@ -39,6 +40,10 @@ export type WorkerOutgoingMessage =
   | { type: "writeTextFile"; filename: string; content: string }
   | { type: "profileReport"; stats: ProfileLineStat[] }
   | { type: "testReport"; reports: TestCaseReport[] }
+  | { type: "canvasCmd"; cmd: CanvasCommand }
+  | { type: "soundCmd"; cmd: SoundCommand }
+  | { type: "formAdd"; spec: FormWidgetSpec }
+  | { type: "formClear" }
   | { type: "step"; info: StepInfo }
   | { type: "done"; result: RunResult };
 
@@ -55,6 +60,9 @@ const pendingImport = new Map<number, { resolve: (source: string) => void; rejec
 const pendingCsv = new Map<number, { resolve: (csv: string) => void; reject: (err: Error) => void }>();
 const pendingStorage = new Map<number, { resolve: (msg: Extract<WorkerIncomingMessage, { type: "storageResponse" }>) => void; reject: (err: Error) => void }>();
 const pendingTextFile = new Map<number, { resolve: (text: string) => void; reject: (err: Error) => void }>();
+type FormEv = { kind: "click"; handlerId: number } | { kind: "change"; varName: string; value: string | number | boolean } | { kind: "stop" };
+const formEventQueue: FormEv[] = [];
+let formEventWaiter: ((ev: FormEv) => void) | null = null;
 let pendingStepResolve: (() => void) | null = null;
 let stepMode = false;
 let nextId = 1;
@@ -116,6 +124,17 @@ workerScope.onmessage = (event: MessageEvent<WorkerIncomingMessage>): void => {
       pendingTextFile.delete(msg.id);
       if (msg.error) entry.reject(new Error(msg.error));
       else entry.resolve(msg.text ?? "");
+    }
+    return;
+  }
+
+  if (msg.type === "formEvent") {
+    if (formEventWaiter) {
+      const r = formEventWaiter;
+      formEventWaiter = null;
+      r(msg.event);
+    } else {
+      formEventQueue.push(msg.event);
     }
     return;
   }
@@ -236,6 +255,22 @@ workerScope.onmessage = (event: MessageEvent<WorkerIncomingMessage>): void => {
       },
       onTestReport(reports: TestCaseReport[]): void {
         workerScope.postMessage({ type: "testReport", reports });
+      },
+      onCanvasCommand(cmd: CanvasCommand): void {
+        workerScope.postMessage({ type: "canvasCmd", cmd });
+      },
+      onSoundCommand(cmd: SoundCommand): void {
+        workerScope.postMessage({ type: "soundCmd", cmd });
+      },
+      onFormAdd(spec: FormWidgetSpec): void {
+        workerScope.postMessage({ type: "formAdd", spec });
+      },
+      onFormClear(): void {
+        workerScope.postMessage({ type: "formClear" });
+      },
+      onWaitFormEvent(): Promise<FormEv> {
+        if (formEventQueue.length > 0) return Promise.resolve(formEventQueue.shift()!);
+        return new Promise<FormEv>((resolve) => { formEventWaiter = resolve; });
       },
       breakpoints: msg.breakpoints,
       enableProfiling: Boolean(msg.enableProfiling),

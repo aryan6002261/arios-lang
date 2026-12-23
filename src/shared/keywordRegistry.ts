@@ -2486,6 +2486,41 @@ export const KEYWORD_ENTRIES: readonly KeywordEntry[] = [
     result: "5",
     phrases: ["module export", "selective import", "share functions"],
   },
+
+  // --- Phase 6 (v18): Graphics, Sound & Forms ---
+  {
+    name: "canvas / draw",
+    category: "Graphics (v18)",
+    group: "graphics",
+    words: ["canvas", "fill", "draw", "circle", "radius", "rectangle", "polygon", "image"],
+    syntax: "new canvas 400 by 300 / fill canvas with \"white\" / clear canvas / draw circle at x, y radius r colored \"red\" [filled] / rectangle / line / text / polygon / image of [grid]",
+    description: "Draws 2D shapes, text, polygons, and grids on a 1-based canvas in the Output panel (with Download image PNG button).",
+    example: "use graphics\nnew canvas 200 by 120\nfill canvas with \"white\"\ndraw circle at 100, 60 radius 30 colored \"red\" filled\nput drawn!",
+    result: "drawn!",
+    phrases: ["graphics", "animation", "shape", "circle", "rect", "line", "paint", "canvas"],
+  },
+  {
+    name: "play tone / note / notes",
+    category: "Sound (v18)",
+    group: "sound",
+    words: ["play", "tone", "note", "notes", "tempo", "sound"],
+    syntax: "play tone 440 for 0.5 seconds / play note \"C4\" for 1 seconds / play notes [\"C4\", \"E4\", \"G4\"] [at tempo 120] / stop sound",
+    description: "Plays synthesized tones, musical notes, and melodies via Web Audio (volume-limited with Mute button).",
+    example: "use sound\nplay note \"C4\" for 0.2 seconds\nstop sound\nput played!",
+    result: "played!",
+    phrases: ["audio", "music", "beep", "synth", "piano", "melody"],
+  },
+  {
+    name: "forms widgets",
+    category: "Forms (v18)",
+    group: "forms",
+    words: ["button", "textbox", "slider", "checkbox", "dropdown", "form", "exit"],
+    syntax: "add button \"Go\" do ... / textbox \"Name\" as [name] / slider \"Speed\" from 1 to 10 as [s] / checkbox \"On\" as [on] / dropdown \"Color\" with [\"red\", \"blue\"] as [c] / label \"text\" / clear form / exit",
+    description: "Builds interactive UI controls in the Output panel with live variable bindings and click handlers.",
+    example: "use forms\nadd label \"Hello Form!\"\nput form ready",
+    result: "form ready",
+    phrases: ["ui", "gui", "button", "input box", "slider", "checkbox", "dropdown", "calculator"],
+  },
 ];
 
 function buildAllKeywordWords(): ReadonlySet<string> {

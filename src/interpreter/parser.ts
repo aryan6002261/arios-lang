@@ -3507,6 +3507,12 @@ export function parse(tokens: Token[]): StmtNode[] {
     }
 
     if (first.type === "STOP") {
+      if (isIdent(peek(1), "sound")) {
+        if (!activeGroups.has("sound")) throw new LanguageError("'stop sound' needs: use sound", lineNumber, "Parser");
+        advance(); advance();
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "SOUND_STOP", line: lineNumber };
+      }
       if (!insideLoop) throw new LanguageError("'stop' can only be used inside a 'while' or 'for' loop.", lineNumber, "Parser");
       advance();
       expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
@@ -3652,6 +3658,12 @@ export function parse(tokens: Token[]): StmtNode[] {
       advance();
       expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
       return { type: "BREAKPOINT", line: lineNumber };
+    }
+    if (firstWord === "exit" && (!peek(1) || isEndOfStatement(peek(1)))) {
+      if (!activeGroups.has("forms")) throw new LanguageError("'exit' needs: use forms", lineNumber, "Parser");
+      advance();
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "EXIT_PROGRAM", line: lineNumber };
     }
 
     // If a reserved keyword is used as a variable target (e.g. `count = 5`), reject it clearly!
@@ -4004,6 +4016,215 @@ export function parse(tokens: Token[]): StmtNode[] {
       const bRes = parseBranchBody("'profile' block", insideFunction, stopOnElse, insideLoop, stopOnFail, stopOnWhen);
       return { type: "PROFILE_BLOCK", body: bRes.body, line: lineNumber };
     }
+    // Phase 6 (v18): Graphics, Sound & Forms statements
+    if (!isVarLike && firstWord === "new" && isIdent(peek(1), "canvas")) {
+      if (!activeGroups.has("graphics")) throw new LanguageError("'new canvas' needs: use graphics", lineNumber, "Parser");
+      advance(); advance();
+      const widthNode = withStopWords(["by"], () => parsePhraseOperand(lineNumber));
+      expectIdent("by", "Expected 'by' in 'new canvas 400 by 300'.", lineNumber);
+      const heightNode = parsePhraseOperand(lineNumber);
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "CANVAS_NEW", widthNode, heightNode, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "fill" && isIdent(peek(1), "canvas")) {
+      if (!activeGroups.has("graphics")) throw new LanguageError("'fill canvas' needs: use graphics", lineNumber, "Parser");
+      advance(); advance();
+      expectIdent("with", "Expected 'with' in 'fill canvas with \"white\"'.", lineNumber);
+      const colorNode = parsePhraseOperand(lineNumber);
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "CANVAS_FILL", colorNode, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "clear" && isIdent(peek(1), "canvas")) {
+      if (!activeGroups.has("graphics")) throw new LanguageError("'clear canvas' needs: use graphics", lineNumber, "Parser");
+      advance(); advance();
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "CANVAS_CLEAR", line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "clear" && isIdent(peek(1), "form")) {
+      if (!activeGroups.has("forms")) throw new LanguageError("'clear form' needs: use forms", lineNumber, "Parser");
+      advance(); advance();
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "FORM_CLEAR", line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "draw") {
+      if (!activeGroups.has("graphics")) throw new LanguageError("'draw' needs: use graphics", lineNumber, "Parser");
+      advance();
+      if (isIdent(peek(), "circle")) {
+        advance();
+        expectIdent("at", "Expected 'at' in 'draw circle at x, y radius r colored \"red\"'.", lineNumber);
+        const xNode = parseExpression(lineNumber);
+        if (peek()?.type !== "COMMA") throw new LanguageError("Expected ',' between x and y in 'draw circle'.", lineNumber, "Parser");
+        advance();
+        const yNode = withStopWords(["radius"], () => parseExpression(lineNumber));
+        expectIdent("radius", "Expected 'radius' in 'draw circle at x, y radius r colored \"red\"'.", lineNumber);
+        const radiusNode = withStopWords(["colored"], () => parsePhraseOperand(lineNumber));
+        expectIdent("colored", "Expected 'colored' in 'draw circle'.", lineNumber);
+        const colorNode = withStopWords(["filled"], () => parsePhraseOperand(lineNumber));
+        const filled = isIdent(peek(), "filled");
+        if (filled) advance();
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "CANVAS_DRAW_CIRCLE", xNode, yNode, radiusNode, colorNode, filled, line: lineNumber };
+      }
+      if (isIdent(peek(), "rectangle")) {
+        advance();
+        expectIdent("at", "Expected 'at' in 'draw rectangle at x, y size w by h colored \"blue\"'.", lineNumber);
+        const xNode = parseExpression(lineNumber);
+        if (peek()?.type !== "COMMA") throw new LanguageError("Expected ',' between x and y in 'draw rectangle'.", lineNumber, "Parser");
+        advance();
+        const yNode = withStopWords(["size"], () => parseExpression(lineNumber));
+        expectIdent("size", "Expected 'size' in 'draw rectangle'.", lineNumber);
+        const wNode = withStopWords(["by"], () => parsePhraseOperand(lineNumber));
+        expectIdent("by", "Expected 'by' in 'draw rectangle'.", lineNumber);
+        const hNode = withStopWords(["colored"], () => parsePhraseOperand(lineNumber));
+        expectIdent("colored", "Expected 'colored' in 'draw rectangle'.", lineNumber);
+        const colorNode = withStopWords(["filled"], () => parsePhraseOperand(lineNumber));
+        const filled = isIdent(peek(), "filled");
+        if (filled) advance();
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "CANVAS_DRAW_RECT", xNode, yNode, wNode, hNode, colorNode, filled, line: lineNumber };
+      }
+      if (isIdent(peek(), "line")) {
+        advance();
+        expectIdent("from", "Expected 'from' in 'draw line from x1, y1 to x2, y2 colored \"black\"'.", lineNumber);
+        const x1Node = parseExpression(lineNumber);
+        if (peek()?.type !== "COMMA") throw new LanguageError("Expected ',' between x1 and y1.", lineNumber, "Parser");
+        advance();
+        const y1Node = withStopWords(["to"], () => parseExpression(lineNumber));
+        expectIdent("to", "Expected 'to' in 'draw line'.", lineNumber);
+        const x2Node = parseExpression(lineNumber);
+        if (peek()?.type !== "COMMA") throw new LanguageError("Expected ',' between x2 and y2.", lineNumber, "Parser");
+        advance();
+        const y2Node = withStopWords(["colored"], () => parseExpression(lineNumber));
+        expectIdent("colored", "Expected 'colored' in 'draw line'.", lineNumber);
+        const colorNode = withStopWords(["width"], () => parsePhraseOperand(lineNumber));
+        let widthNode: ExprNode | null = null;
+        if (isIdent(peek(), "width")) { advance(); widthNode = parsePhraseOperand(lineNumber); }
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "CANVAS_DRAW_LINE", x1Node, y1Node, x2Node, y2Node, colorNode, widthNode, line: lineNumber };
+      }
+      if (isIdent(peek(), "text")) {
+        advance();
+        const textNode = withStopWords(["at"], () => parsePhraseOperand(lineNumber));
+        expectIdent("at", "Expected 'at' in 'draw text \"hi\" at 10, 20 colored \"black\"'.", lineNumber);
+        const xNode = parseExpression(lineNumber);
+        if (peek()?.type !== "COMMA") throw new LanguageError("Expected ',' between x and y in 'draw text'.", lineNumber, "Parser");
+        advance();
+        const yNode = withStopWords(["size", "colored"], () => parseExpression(lineNumber));
+        let sizeNode: ExprNode | null = null;
+        if (isIdent(peek(), "size")) { advance(); sizeNode = withStopWords(["colored"], () => parsePhraseOperand(lineNumber)); }
+        expectIdent("colored", "Expected 'colored' in 'draw text'.", lineNumber);
+        const colorNode = parsePhraseOperand(lineNumber);
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "CANVAS_DRAW_TEXT", textNode, xNode, yNode, sizeNode, colorNode, line: lineNumber };
+      }
+      if (isIdent(peek(), "polygon")) {
+        advance();
+        const pointsNode = withStopWords(["colored"], () => parsePhraseOperand(lineNumber));
+        expectIdent("colored", "Expected 'colored' in 'draw polygon [[...]] colored \"green\"'.", lineNumber);
+        const colorNode = withStopWords(["filled"], () => parsePhraseOperand(lineNumber));
+        const filled = isIdent(peek(), "filled");
+        if (filled) advance();
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "CANVAS_DRAW_POLYGON", pointsNode, colorNode, filled, line: lineNumber };
+      }
+      if (isIdent(peek(), "image") && isIdent(peek(1), "of")) {
+        advance(); advance();
+        const gridNode = parsePhraseOperand(lineNumber);
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "CANVAS_DRAW_IMAGE", gridNode, line: lineNumber };
+      }
+      throw new LanguageError("Expected circle, rectangle, line, text, polygon, or image after 'draw'.", lineNumber, "Parser");
+    }
+    if (!isVarLike && firstWord === "play") {
+      if (!activeGroups.has("sound")) throw new LanguageError("'play' needs: use sound", lineNumber, "Parser");
+      advance();
+      if (isIdent(peek(), "tone")) {
+        advance();
+        const freqNode = withStopWords(["for"], () => parsePhraseOperand(lineNumber));
+        if (peek()?.type !== "FOR") throw new LanguageError("Expected 'for' in 'play tone 440 for 0.5 seconds'.", lineNumber, "Parser");
+        advance();
+        const durNode = withStopWords(["second", "seconds"], () => parsePhraseOperand(lineNumber));
+        if (isIdent(peek(), "second") || isIdent(peek(), "seconds")) advance();
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "SOUND_TONE", freqNode, durNode, line: lineNumber };
+      }
+      if (isIdent(peek(), "note")) {
+        advance();
+        const noteNode = withStopWords(["for"], () => parsePhraseOperand(lineNumber));
+        if (peek()?.type !== "FOR") throw new LanguageError("Expected 'for' in 'play note \"C4\" for 1 seconds'.", lineNumber, "Parser");
+        advance();
+        const durNode = withStopWords(["second", "seconds"], () => parsePhraseOperand(lineNumber));
+        if (isIdent(peek(), "second") || isIdent(peek(), "seconds")) advance();
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "SOUND_NOTE", noteNode, durNode, line: lineNumber };
+      }
+      if (isIdent(peek(), "notes")) {
+        advance();
+        const notesNode = withStopWords(["at"], () => parsePhraseOperand(lineNumber));
+        let tempoNode: ExprNode | null = null;
+        if (isIdent(peek(), "at") && isIdent(peek(1), "tempo")) {
+          advance(); advance();
+          tempoNode = parsePhraseOperand(lineNumber);
+        }
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "SOUND_NOTES", notesNode, tempoNode, line: lineNumber };
+      }
+      throw new LanguageError("Expected tone, note, or notes after 'play'.", lineNumber, "Parser");
+    }
+    if (!isVarLike && firstWord === "add" && isIdent(peek(1), "button")) {
+      if (!activeGroups.has("forms")) throw new LanguageError("'add button' needs: use forms", lineNumber, "Parser");
+      advance(); advance();
+      const labelNode = withStopWords(["do"], () => parsePhraseOperand(lineNumber));
+      if (peek()?.type !== "DO") throw new LanguageError("Missing 'do' in 'add button \"Go\" do ...'.", lineNumber, "Parser");
+      advance();
+      const bRes = parseBranchBody("button handler", insideFunction, false, false, false, false);
+      return { type: "FORM_ADD_BUTTON", labelNode, body: bRes.body, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "add" && (isIdent(peek(1), "textbox") || isIdent(peek(1), "checkbox"))) {
+      if (!activeGroups.has("forms")) throw new LanguageError(`'add ${String(peek(1)!.value)}' needs: use forms`, lineNumber, "Parser");
+      advance();
+      const wKind = String(advance().value) as "textbox" | "checkbox";
+      const labelNode = withStopWords(["as"], () => parsePhraseOperand(lineNumber));
+      expectIdent("as", `Expected 'as [var]' in 'add ${wKind}'.`, lineNumber);
+      const tgt = parsePhraseTarget(lineNumber);
+      if (tgt.type !== "VAR_REF") throw new LanguageError("Form binding must be a variable name in [ ].", lineNumber, "Parser");
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "FORM_ADD_INPUT", kind: wKind, labelNode, varName: tgt.name, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "add" && isIdent(peek(1), "slider")) {
+      if (!activeGroups.has("forms")) throw new LanguageError("'add slider' needs: use forms", lineNumber, "Parser");
+      advance(); advance();
+      const labelNode = withStopWords(["from"], () => parsePhraseOperand(lineNumber));
+      expectIdent("from", "Expected 'from' in 'add slider \"Speed\" from 1 to 10 as [speed]'.", lineNumber);
+      const minNode = withStopWords(["to"], () => parsePhraseOperand(lineNumber));
+      expectIdent("to", "Expected 'to' in 'add slider'.", lineNumber);
+      const maxNode = withStopWords(["as"], () => parsePhraseOperand(lineNumber));
+      expectIdent("as", "Expected 'as [var]' in 'add slider'.", lineNumber);
+      const tgt = parsePhraseTarget(lineNumber);
+      if (tgt.type !== "VAR_REF") throw new LanguageError("Slider binding must be a variable name in [ ].", lineNumber, "Parser");
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "FORM_ADD_SLIDER", labelNode, minNode, maxNode, varName: tgt.name, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "add" && isIdent(peek(1), "dropdown")) {
+      if (!activeGroups.has("forms")) throw new LanguageError("'add dropdown' needs: use forms", lineNumber, "Parser");
+      advance(); advance();
+      const labelNode = withStopWords(["with"], () => parsePhraseOperand(lineNumber));
+      expectIdent("with", "Expected 'with' in 'add dropdown \"Color\" with [[\"red\", \"blue\"]] as [color]'.", lineNumber);
+      const optionsNode = withStopWords(["as"], () => parsePhraseOperand(lineNumber));
+      expectIdent("as", "Expected 'as [var]' in 'add dropdown'.", lineNumber);
+      const tgt = parsePhraseTarget(lineNumber);
+      if (tgt.type !== "VAR_REF") throw new LanguageError("Dropdown binding must be a variable name in [ ].", lineNumber, "Parser");
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "FORM_ADD_DROPDOWN", labelNode, optionsNode, varName: tgt.name, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "add" && isIdent(peek(1), "label")) {
+      if (!activeGroups.has("forms")) throw new LanguageError("'add label' needs: use forms", lineNumber, "Parser");
+      advance(); advance();
+      const labelNode = parsePhraseOperand(lineNumber);
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "FORM_ADD_LABEL", labelNode, line: lineNumber };
+    }
+
     if (!isVarLike && firstWord === "test") {
       if (!activeGroups.has("test")) throw new LanguageError("'test' needs: use test", lineNumber, "Parser");
       advance();

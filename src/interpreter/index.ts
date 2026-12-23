@@ -6,12 +6,14 @@ export { KEYWORDS, validateCamelCase } from "./keywords.js";
 export { decodeEscape, tokenize } from "./lexer.js";
 export { parse, parseExpressionTokens } from "./parser.js";
 export type {
+  CanvasCommand,
   ChartKind,
   ChartPayload,
   ErrorInfo,
   ErrorStage,
   EvaluateResult,
   ExprNode,
+  FormWidgetSpec,
   FunctionSnapshot,
   ImportRequest,
   InputRequest,
@@ -19,6 +21,7 @@ export type {
   RunOptions,
   RunResult,
   RuntimeValue,
+  SoundCommand,
   StepInfo,
   StmtNode,
   TableData,

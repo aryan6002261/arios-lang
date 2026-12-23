@@ -11,6 +11,7 @@ import {
 } from "./compression.js";
 import { EXAMPLES } from "./examples.js";
 import { formatAriosCode } from "./formatter.js";
+import { CanvasHost, FormHost, SoundHost } from "./mediaHost.js";
 import { findBestMatches, getErrorHint } from "./helperBot.js";
 import { renderHighlightedCode } from "./highlight.js";
 import { KEYWORD_DOCS, type KeywordDoc } from "./keywordDocs.js";
@@ -80,6 +81,11 @@ const profilePanelBody = document.getElementById("profile-panel-body");
 const savedDataBody = document.getElementById("saved-data-body");
 const librariesListEl = document.getElementById("libraries-list");
 const stepStackLabel = document.getElementById("step-stack-label");
+const muteBtn = document.getElementById("mute-btn") as HTMLButtonElement | null;
+
+const canvasHost = new CanvasHost();
+const soundHost = new SoundHost();
+const formHost = new FormHost();
 
 const ARIOS_DATA_PREFIX = "arios-data:";
 const breakpoints = new Set<number>();
@@ -288,6 +294,9 @@ function confirmRemoteImport(url: string): boolean {
 
 function clearOutput(placeholderText: string): void {
   hasOutput = false;
+  canvasHost.reset();
+  formHost.reset();
+  soundHost.stopAll();
   outputArea.replaceChildren();
   if (placeholderText) {
     const p = document.createElement("p");
@@ -902,6 +911,27 @@ function startExecution(stepMode: boolean, opts?: { enableProfiling?: boolean; r
       renderProfileReport(msg.stats);
     } else if (msg.type === "testReport") {
       renderTestReports(msg.reports);
+    } else if (msg.type === "canvasCmd") {
+      ensureOutputStarted();
+      canvasHost.handle(msg.cmd, outputArea);
+      outputArea.scrollTop = outputArea.scrollHeight;
+    } else if (msg.type === "soundCmd") {
+      soundHost.handle(msg.cmd);
+    } else if (msg.type === "formAdd") {
+      ensureOutputStarted();
+      formHost.addWidget(
+        msg.spec,
+        outputArea,
+        (handlerId) => {
+          if (activeWorker === worker) worker.postMessage({ type: "formEvent", event: { kind: "click", handlerId } });
+        },
+        (varName, value) => {
+          if (activeWorker === worker) worker.postMessage({ type: "formEvent", event: { kind: "change", varName, value } });
+        },
+      );
+      outputArea.scrollTop = outputArea.scrollHeight;
+    } else if (msg.type === "formClear") {
+      formHost.clear();
     } else if (msg.type === "step") {
       showStepPause(msg.info);
     } else if (msg.type === "done") {
@@ -1194,6 +1224,13 @@ formatBtn?.addEventListener("click", handleFormatCode);
 profileBtn?.addEventListener("click", () => startExecution(false, { enableProfiling: true }));
 runTestsBtn?.addEventListener("click", () => startExecution(false, { runTestsOnly: true }));
 refreshSavedBtn?.addEventListener("click", renderSavedDataViewer);
+muteBtn?.addEventListener("click", () => {
+  const next = !soundHost.isMuted();
+  soundHost.setMuted(next);
+  muteBtn.textContent = next ? "Unmute" : "Mute";
+  muteBtn.classList.toggle("btn-outline-danger", next);
+  muteBtn.classList.toggle("btn-outline-secondary", !next);
+});
 editor.addEventListener("keydown", (event: KeyboardEvent) => {
   if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
     event.preventDefault();

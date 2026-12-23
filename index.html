@@ -29,7 +29,10 @@
           Examples:
         </label>
         <select id="example-select" class="form-select form-select-sm example-select">
-          <optgroup label="Working Examples (Arios v17)">
+          <optgroup label="Working Examples (Arios v18)">
+            <option value="bouncingBallDemo">Bouncing Ball Animation (canvas + every)</option>
+            <option value="pianoDemo">Piano with Notes (sound + forms)</option>
+            <option value="formCalcDemo">Form-Based Calculator (forms + choose)</option>
             <option value="v17BenchLoop">v17 Compiler Benchmark: Fast Numeric Loop</option>
             <option value="v17BenchFib">v17 Compiler Benchmark: Recursive fib(22)</option>
             <option value="unitTestDemo">Unit-Test Demo (setup, assert, expect)</option>
@@ -145,6 +148,10 @@
             <option value="errMissingDo">Fail: missing 'do' in loop</option>
             <option value="errMissingThen">Fail: missing 'then' in if</option>
             <option value="errAssignInCond">Fail: '=' instead of '=='</option>
+            <option value="errGraphicsNeedsUse">Fail: 'new canvas' needs use graphics</option>
+            <option value="errSoundNeedsUse">Fail: 'play note' needs use sound</option>
+            <option value="errFormsNeedsUse">Fail: 'add label' needs use forms</option>
+            <option value="errBadNote">Fail: invalid musical note name</option>
             <option value="errTestNeedsUse">Fail: 'test' needs use test</option>
             <option value="errStorageNeedsUse">Fail: 'save' needs use storage</option>
             <option value="errMissingSaved">Fail: loading missing saved key</option>
@@ -265,9 +272,12 @@
 
       <div class="col-12 col-lg-6">
         <section class="card shadow-sm h-100 d-flex flex-column">
-          <div class="card-header bg-white py-2 d-flex align-items-center justify-content-between">
+          <div class="card-header bg-white py-2 d-flex align-items-center justify-content-between gap-2">
             <span class="fw-semibold">Output</span>
-            <span id="runner-badge" class="badge text-bg-light border fw-normal">Idle</span>
+            <div class="d-flex align-items-center gap-2">
+              <button id="mute-btn" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" title="Mute or unmute Web Audio sound">Mute</button>
+              <span id="runner-badge" class="badge text-bg-light border fw-normal">Idle</span>
+            </div>
           </div>
           <div class="card-body output-panel flex-grow-1" id="output-area" aria-live="polite">
             <p class="output-placeholder small mb-0">Program output and input prompts appear here.</p>
@@ -538,7 +548,7 @@
                     lessons (43 total).</td>
                 </tr>
                 <tr>
-                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v17</span></td>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v17</span></td>
                   <td class="pe-3"><strong>Phase 5 — Closure Compiler:</strong> compiles numeric/boolean/control-flow
                     programs (loops, conditionals, recursive functions, math, comparisons, <code>put</code>/<code>print</code>)
                     into direct slot-indexed JS closures (no <code>eval()</code>, no <code>Function()</code>) with
@@ -546,6 +556,17 @@
                     breakpoints, tests, BigInt overflow, and dynamic constructs. Hidden fallback toggle via
                     <code>?engine=interpreter</code> or <code>localStorage["arios-use-interpreter"]="1"</code>. Shows
                     active engine in the stats bar and adds tutorial lesson #44.</td>
+                </tr>
+                <tr>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v18</span></td>
+                  <td class="pe-3"><strong>Phase 6 — Graphics, Sound &amp; Forms:</strong> optional keyword groups
+                    <code>graphics</code>, <code>sound</code>, and <code>forms</code>. 1-based HTML5 Canvas
+                    (<code>new canvas</code>, <code>fill/clear canvas</code>, <code>draw circle/rectangle/line/text/polygon/image</code>)
+                    with <strong>Download image</strong> PNG export and timer animations. Volume-capped Web Audio
+                    (<code>play tone/note/notes</code>, <code>stop sound</code>) with a <strong>Mute</strong> button.
+                    Interactive Output-panel forms (<code>add button/textbox/slider/checkbox/dropdown/label</code>,
+                    <code>clear form</code>, <code>exit</code>). Adds Bouncing Ball, Piano, and Form Calculator
+                    examples, plus tutorial lesson #45.</td>
                 </tr>
               </tbody>
             </table>

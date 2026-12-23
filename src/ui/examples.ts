@@ -1,4 +1,48 @@
 export const EXAMPLES: Record<string, string> = {
+  bouncingBallDemo: `use graphics
+new canvas 360 by 200
+ballX = 40
+ballY = 100
+dx = 12
+dy = 9
+ticks = 0
+every 0.05 seconds do {
+    fill canvas with "#0f172a"
+    draw circle at ballX, ballY radius 16 colored "#38bdf8" filled
+    draw text "Arios Bounce!" at 16, 24 size 16 colored "#f8fafc"
+    ballX += dx
+    ballY += dy
+    if ballX < 20 or ballX > 340 then dx = -dx
+    if ballY < 20 or ballY > 180 then dy = -dy
+    ticks++
+} until ticks >= 15
+put Bounce demo complete!`,
+
+  pianoDemo: `use sound, forms
+add label "Click a key to play a note!"
+add button "C4" do play note "C4" for 0.4 seconds
+add button "D4" do play note "D4" for 0.4 seconds
+add button "E4" do play note "E4" for 0.4 seconds
+add button "G4" do play note "G4" for 0.4 seconds
+add button "Chord" do play notes [["C4", "E4", "G4"]] at tempo 140
+add button "Quit" do exit`,
+
+  formCalcDemo: `use forms
+add textbox "A" as [numA]
+add textbox "B" as [numB]
+add dropdown "Op" with [["+", "-", "*", "/"]] as [op]
+add button "Calculate" do {
+    aVal = numA as decimal
+    bVal = numB as decimal
+    choose [op] {
+        when "+" then put [aVal] + [bVal] = [aVal + bVal]
+        when "-" then put [aVal] - [bVal] = [aVal - bVal]
+        when "*" then put [aVal] * [bVal] = [aVal * bVal]
+        when "/" then put [aVal] / [bVal] = [aVal / bVal]
+    }
+}
+add button "Done" do exit`,
+
   v17BenchLoop: `<-- Compiled loop benchmark: add 100,000 numbers (raise to 5000000 to stress-test!) -->
 acc = 0
 for i from 1 to 100000 do {
@@ -919,6 +963,19 @@ yield 5`,
 
   errRaiseError: `<-- Fail: uncaught raise stops with line number -->
 raise "something went wrong"`,
+
+  errGraphicsNeedsUse: `<-- Fail: graphics keyword used without 'use graphics' -->
+new canvas 300 by 200`,
+
+  errSoundNeedsUse: `<-- Fail: sound keyword used without 'use sound' -->
+play note "C4" for 1 seconds`,
+
+  errFormsNeedsUse: `<-- Fail: forms keyword used without 'use forms' -->
+add label "hi"`,
+
+  errBadNote: `<-- Fail: invalid musical note name -->
+use sound
+play note "H9" for 0.5 seconds`,
 
   errTestNeedsUse: `<-- Fail: test group keyword used without 'use test' -->
 test "oops" do assert 1 == 1`,

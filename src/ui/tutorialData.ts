@@ -557,4 +557,17 @@ for i from 1 to 10000 do {
 }
 put Fast sum: [acc]`,
   },
+  {
+    id: "graphics-sound-forms",
+    title: "Graphics, Sound & Interactive Forms (v18)",
+    explanation:
+      "Enable 'use graphics' for a 1-based HTML5 Canvas (circles, rectangles, lines, text, polygons, pixel grids, Download image PNG). Enable 'use sound' for Web Audio tones, notes, and melodies (volume-capped with a Mute button). Enable 'use forms' to add buttons, textboxes, sliders, checkboxes, dropdowns, and labels directly under the output text.",
+    code: `use graphics, sound
+new canvas 240 by 120
+fill canvas with "#0f172a"
+draw circle at 120, 60 radius 28 colored "#38bdf8" filled
+draw text "Hello Arios!" at 68, 108 size 14 colored "#f8fafc"
+play notes [["C4", "E4", "G4"]] at tempo 140
+put Ready!`,
+  },
 ];

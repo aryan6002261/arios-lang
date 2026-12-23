@@ -111,6 +111,33 @@ export type TableAggOp = "average" | "sum" | "count" | "smallest" | "largest" | 
 
 export type ChartKind = "bar" | "pie" | "histogram" | "line" | "scatter" | "boxplot" | "heatmap";
 
+export type CanvasCommand =
+  | { kind: "new"; width: number; height: number }
+  | { kind: "fill"; color: string }
+  | { kind: "clear" }
+  | { kind: "circle"; x: number; y: number; radius: number; color: string; filled: boolean }
+  | { kind: "rect"; x: number; y: number; width: number; height: number; color: string; filled: boolean }
+  | { kind: "line"; x1: number; y1: number; x2: number; y2: number; color: string; width?: number }
+  | { kind: "text"; text: string; x: number; y: number; size?: number; color: string }
+  | { kind: "polygon"; points: Array<[number, number]>; color: string; filled: boolean }
+  | { kind: "image"; grid: Array<Array<number | string>> };
+
+export type SoundCommand =
+  | { kind: "tone"; freq: number; duration: number }
+  | { kind: "note"; note: string; duration: number }
+  | { kind: "notes"; notes: string[]; tempo?: number }
+  | { kind: "stop" };
+
+export interface FormWidgetSpec {
+  kind: "button" | "textbox" | "slider" | "checkbox" | "dropdown" | "label";
+  label: string;
+  varName?: string;
+  handlerId?: number;
+  min?: number;
+  max?: number;
+  options?: string[];
+}
+
 export interface ChartPayload {
   kind: ChartKind;
   values?: number[];
@@ -273,6 +300,11 @@ export interface RunOptions {
   onWriteTextFile?: ((filename: string, content: string) => void) | null;
   onProfileReport?: ((stats: ProfileLineStat[]) => void) | null;
   onTestReport?: ((reports: TestCaseReport[]) => void) | null;
+  onCanvasCommand?: ((cmd: CanvasCommand) => void) | null;
+  onSoundCommand?: ((cmd: SoundCommand) => void) | null;
+  onFormAdd?: ((spec: FormWidgetSpec) => void) | null;
+  onFormClear?: (() => void) | null;
+  onWaitFormEvent?: (() => Promise<{ kind: "click"; handlerId: number } | { kind: "change"; varName: string; value: string | number | boolean } | { kind: "stop" }>) | null;
   useInterpreter?: boolean;
   shouldStop?: () => boolean;
   yieldToUI?: boolean;
@@ -632,6 +664,27 @@ export type StmtNode =
   | { type: "WRITE_TEXT_FILE"; valueNode: ExprNode; filenameNode: ExprNode; line: number }
   | { type: "BREAKPOINT"; line: number }
   | { type: "PROFILE_BLOCK"; body: StmtNode[]; line: number }
+  // Phase 6 (v18): Graphics, Sound & Forms statements
+  | { type: "CANVAS_NEW"; widthNode: ExprNode; heightNode: ExprNode; line: number }
+  | { type: "CANVAS_FILL"; colorNode: ExprNode; line: number }
+  | { type: "CANVAS_CLEAR"; line: number }
+  | { type: "CANVAS_DRAW_CIRCLE"; xNode: ExprNode; yNode: ExprNode; radiusNode: ExprNode; colorNode: ExprNode; filled: boolean; line: number }
+  | { type: "CANVAS_DRAW_RECT"; xNode: ExprNode; yNode: ExprNode; wNode: ExprNode; hNode: ExprNode; colorNode: ExprNode; filled: boolean; line: number }
+  | { type: "CANVAS_DRAW_LINE"; x1Node: ExprNode; y1Node: ExprNode; x2Node: ExprNode; y2Node: ExprNode; colorNode: ExprNode; widthNode?: ExprNode | null; line: number }
+  | { type: "CANVAS_DRAW_TEXT"; textNode: ExprNode; xNode: ExprNode; yNode: ExprNode; sizeNode?: ExprNode | null; colorNode: ExprNode; line: number }
+  | { type: "CANVAS_DRAW_POLYGON"; pointsNode: ExprNode; colorNode: ExprNode; filled: boolean; line: number }
+  | { type: "CANVAS_DRAW_IMAGE"; gridNode: ExprNode; line: number }
+  | { type: "SOUND_TONE"; freqNode: ExprNode; durNode: ExprNode; line: number }
+  | { type: "SOUND_NOTE"; noteNode: ExprNode; durNode: ExprNode; line: number }
+  | { type: "SOUND_NOTES"; notesNode: ExprNode; tempoNode?: ExprNode | null; line: number }
+  | { type: "SOUND_STOP"; line: number }
+  | { type: "FORM_ADD_BUTTON"; labelNode: ExprNode; body: StmtNode[]; line: number }
+  | { type: "FORM_ADD_INPUT"; kind: "textbox" | "checkbox"; labelNode: ExprNode; varName: string; line: number }
+  | { type: "FORM_ADD_SLIDER"; labelNode: ExprNode; minNode: ExprNode; maxNode: ExprNode; varName: string; line: number }
+  | { type: "FORM_ADD_DROPDOWN"; labelNode: ExprNode; optionsNode: ExprNode; varName: string; line: number }
+  | { type: "FORM_ADD_LABEL"; labelNode: ExprNode; line: number }
+  | { type: "FORM_CLEAR"; line: number }
+  | { type: "EXIT_PROGRAM"; line: number }
   | { type: "ASSIGNMENT"; name: string; valueNode: ExprNode; line: number }
   | { type: "MULTI_ASSIGN"; targets: string[]; valueNodes: ExprNode[]; line: number }
   | { type: "COMPOUND_ASSIGN"; name: string; op: string; rawOp: string; valueNode: ExprNode; line: number }

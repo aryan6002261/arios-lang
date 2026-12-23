@@ -219,6 +219,15 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
   const onWriteTextFile = typeof options.onWriteTextFile === "function" ? options.onWriteTextFile : null;
   const onProfileReport = typeof options.onProfileReport === "function" ? options.onProfileReport : null;
   const onTestReport = typeof options.onTestReport === "function" ? options.onTestReport : null;
+  const onCanvasCommand = typeof options.onCanvasCommand === "function" ? options.onCanvasCommand : null;
+  const onSoundCommand = typeof options.onSoundCommand === "function" ? options.onSoundCommand : null;
+  const onFormAdd = typeof options.onFormAdd === "function" ? options.onFormAdd : null;
+  const onFormClear = typeof options.onFormClear === "function" ? options.onFormClear : null;
+  const onWaitFormEvent = typeof options.onWaitFormEvent === "function" ? options.onWaitFormEvent : null;
+  const formHandlers = new Map<number, StmtNode[]>();
+  let nextFormHandlerId = 1;
+  let exitRequested = false;
+  const VALID_NOTE_RE = /^[A-Ga-g][#b]?-?\d$/;
   const breakpointSet = new Set<number>(options.breakpoints ?? []);
   const callStack: string[] = [];
   let profileDepth = options.enableProfiling ? 1 : 0;
@@ -3086,6 +3095,157 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         case "EXPORT_DECL":
           // Handled by loadAndRunImport when loaded as a module
           break;
+        case "CANVAS_NEW": {
+          const w = Number((await evalExpr(stmt.widthNode, scope)).value);
+          const h = Number((await evalExpr(stmt.heightNode, scope)).value);
+          if (w < 1 || h < 1) throw new LanguageError("Canvas dimensions must be positive numbers.", stmt.line, "Evaluator");
+          onCanvasCommand?.({ kind: "new", width: w, height: h });
+          break;
+        }
+        case "CANVAS_FILL": {
+          const color = formatRuntimeValue(await evalExpr(stmt.colorNode, scope), false);
+          onCanvasCommand?.({ kind: "fill", color });
+          break;
+        }
+        case "CANVAS_CLEAR":
+          onCanvasCommand?.({ kind: "clear" });
+          break;
+        case "CANVAS_DRAW_CIRCLE": {
+          const x = Number((await evalExpr(stmt.xNode, scope)).value);
+          const y = Number((await evalExpr(stmt.yNode, scope)).value);
+          const radius = Number((await evalExpr(stmt.radiusNode, scope)).value);
+          const color = formatRuntimeValue(await evalExpr(stmt.colorNode, scope), false);
+          onCanvasCommand?.({ kind: "circle", x, y, radius, color, filled: stmt.filled });
+          break;
+        }
+        case "CANVAS_DRAW_RECT": {
+          const x = Number((await evalExpr(stmt.xNode, scope)).value);
+          const y = Number((await evalExpr(stmt.yNode, scope)).value);
+          const width = Number((await evalExpr(stmt.wNode, scope)).value);
+          const height = Number((await evalExpr(stmt.hNode, scope)).value);
+          const color = formatRuntimeValue(await evalExpr(stmt.colorNode, scope), false);
+          onCanvasCommand?.({ kind: "rect", x, y, width, height, color, filled: stmt.filled });
+          break;
+        }
+        case "CANVAS_DRAW_LINE": {
+          const x1 = Number((await evalExpr(stmt.x1Node, scope)).value);
+          const y1 = Number((await evalExpr(stmt.y1Node, scope)).value);
+          const x2 = Number((await evalExpr(stmt.x2Node, scope)).value);
+          const y2 = Number((await evalExpr(stmt.y2Node, scope)).value);
+          const color = formatRuntimeValue(await evalExpr(stmt.colorNode, scope), false);
+          const width = stmt.widthNode ? Number((await evalExpr(stmt.widthNode, scope)).value) : undefined;
+          onCanvasCommand?.({ kind: "line", x1, y1, x2, y2, color, width });
+          break;
+        }
+        case "CANVAS_DRAW_TEXT": {
+          const text = formatRuntimeValue(await evalExpr(stmt.textNode, scope), false);
+          const x = Number((await evalExpr(stmt.xNode, scope)).value);
+          const y = Number((await evalExpr(stmt.yNode, scope)).value);
+          const size = stmt.sizeNode ? Number((await evalExpr(stmt.sizeNode, scope)).value) : undefined;
+          const color = formatRuntimeValue(await evalExpr(stmt.colorNode, scope), false);
+          onCanvasCommand?.({ kind: "text", text, x, y, size, color });
+          break;
+        }
+        case "CANVAS_DRAW_POLYGON": {
+          const ptsVal = await evalExpr(stmt.pointsNode, scope);
+          if (ptsVal.type !== "list") throw new LanguageError("'draw polygon' requires a list of [x, y] pairs.", stmt.line, "Evaluator");
+          const points: Array<[number, number]> = ptsVal.value.map((p) => {
+            if (p.type !== "list" || p.value.length < 2) throw new LanguageError("Each polygon point must be [x, y].", stmt.line, "Evaluator");
+            return [Number(p.value[0].value), Number(p.value[1].value)];
+          });
+          const color = formatRuntimeValue(await evalExpr(stmt.colorNode, scope), false);
+          onCanvasCommand?.({ kind: "polygon", points, color, filled: stmt.filled });
+          break;
+        }
+        case "CANVAS_DRAW_IMAGE": {
+          const gVal = await evalExpr(stmt.gridNode, scope);
+          if (gVal.type !== "list") throw new LanguageError("'draw image of [grid]' requires a 2D list.", stmt.line, "Evaluator");
+          const grid = gVal.value.map((r) => {
+            if (r.type !== "list") throw new LanguageError("Image rows must be lists.", stmt.line, "Evaluator");
+            return r.value.map((c) => (c.type === "str" ? c.value : Number(c.value)));
+          });
+          onCanvasCommand?.({ kind: "image", grid });
+          break;
+        }
+        case "SOUND_TONE": {
+          const freq = Number((await evalExpr(stmt.freqNode, scope)).value);
+          const duration = Number((await evalExpr(stmt.durNode, scope)).value);
+          onSoundCommand?.({ kind: "tone", freq, duration });
+          break;
+        }
+        case "SOUND_NOTE": {
+          const note = formatRuntimeValue(await evalExpr(stmt.noteNode, scope), false);
+          if (!VALID_NOTE_RE.test(note.trim())) {
+            throw new LanguageError(`Invalid musical note '${note}'. Use format like "C4", "A#3", or "Eb5".`, stmt.line, "Evaluator");
+          }
+          const duration = Number((await evalExpr(stmt.durNode, scope)).value);
+          onSoundCommand?.({ kind: "note", note: note.trim(), duration });
+          break;
+        }
+        case "SOUND_NOTES": {
+          const listVal = await evalExpr(stmt.notesNode, scope);
+          if (listVal.type !== "list") throw new LanguageError("'play notes' requires a list of note strings.", stmt.line, "Evaluator");
+          const notes = listVal.value.map((it) => {
+            const n = formatRuntimeValue(it, false).trim();
+            if (!VALID_NOTE_RE.test(n)) throw new LanguageError(`Invalid musical note '${n}'. Use format like "C4", "E4", "G4".`, stmt.line, "Evaluator");
+            return n;
+          });
+          const tempo = stmt.tempoNode ? Number((await evalExpr(stmt.tempoNode, scope)).value) : 120;
+          onSoundCommand?.({ kind: "notes", notes, tempo });
+          break;
+        }
+        case "SOUND_STOP":
+          onSoundCommand?.({ kind: "stop" });
+          break;
+        case "FORM_ADD_BUTTON": {
+          const label = formatRuntimeValue(await evalExpr(stmt.labelNode, scope), false);
+          const handlerId = nextFormHandlerId++;
+          formHandlers.set(handlerId, stmt.body);
+          onFormAdd?.({ kind: "button", label, handlerId });
+          break;
+        }
+        case "FORM_ADD_INPUT": {
+          const label = formatRuntimeValue(await evalExpr(stmt.labelNode, scope), false);
+          if (!lookupVariable(scope, stmt.varName)) {
+            writeVariable(scope, stmt.varName, stmt.kind === "checkbox" ? BOOL_MODE.make(false) : { type: "str", value: "", displayValue: "" }, { line: stmt.line });
+          }
+          onFormAdd?.({ kind: stmt.kind, label, varName: stmt.varName });
+          break;
+        }
+        case "FORM_ADD_SLIDER": {
+          const label = formatRuntimeValue(await evalExpr(stmt.labelNode, scope), false);
+          const min = Number((await evalExpr(stmt.minNode, scope)).value);
+          const max = Number((await evalExpr(stmt.maxNode, scope)).value);
+          if (!lookupVariable(scope, stmt.varName)) {
+            writeVariable(scope, stmt.varName, { type: "int", value: min, displayValue: String(min) }, { line: stmt.line });
+          }
+          onFormAdd?.({ kind: "slider", label, varName: stmt.varName, min, max });
+          break;
+        }
+        case "FORM_ADD_DROPDOWN": {
+          const label = formatRuntimeValue(await evalExpr(stmt.labelNode, scope), false);
+          const optsVal = await evalExpr(stmt.optionsNode, scope);
+          if (optsVal.type !== "list") throw new LanguageError("'add dropdown' expects a list of options.", stmt.line, "Evaluator");
+          const opts = optsVal.value.map((o) => formatRuntimeValue(o, false));
+          if (!lookupVariable(scope, stmt.varName)) {
+            writeVariable(scope, stmt.varName, { type: "str", value: opts[0] ?? "", displayValue: opts[0] ?? "" }, { line: stmt.line });
+          }
+          onFormAdd?.({ kind: "dropdown", label, varName: stmt.varName, options: opts });
+          break;
+        }
+        case "FORM_ADD_LABEL": {
+          const label = formatRuntimeValue(await evalExpr(stmt.labelNode, scope), false);
+          onFormAdd?.({ kind: "label", label });
+          break;
+        }
+        case "FORM_CLEAR":
+          formHandlers.clear();
+          onFormClear?.();
+          break;
+        case "EXIT_PROGRAM":
+          exitRequested = true;
+          for (const tm of activeTimers) tm.cancelled = true;
+          return { kind: "stop" };
         case "BREAKPOINT":
           if (onStep && !isImport) {
             await onStep({ line: stmt.line, variables: snapshotGlobals(), functions: snapshotFunctions(), callStack: [...callStack] });
@@ -4274,9 +4434,27 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
       await runRegisteredTests(null);
     }
     // Keep program running until all active timers finish or are cancelled
-    while (activeTimerPromises.length > 0) {
+    while (!exitRequested && activeTimerPromises.length > 0) {
       const batch = activeTimerPromises.splice(0, activeTimerPromises.length);
       await Promise.all(batch);
+    }
+    // Keep interactive form programs running until Stop is pressed or `exit` runs
+    while (!exitRequested && formHandlers.size > 0 && onWaitFormEvent) {
+      if (shouldStop()) throw new StoppedError();
+      const ev = await onWaitFormEvent();
+      if (ev.kind === "stop") break;
+      if (ev.kind === "change") {
+        const val: RuntimeValue =
+          typeof ev.value === "number"
+            ? { type: Number.isInteger(ev.value) ? "int" : "float", value: ev.value, displayValue: String(ev.value) }
+            : typeof ev.value === "boolean"
+              ? BOOL_MODE.make(ev.value)
+              : { type: "str", value: String(ev.value), displayValue: String(ev.value) };
+        writeVariable(globalScopeObj, ev.varName, val);
+      } else if (ev.kind === "click") {
+        const body = formHandlers.get(ev.handlerId);
+        if (body) await execBlock(body, globalScopeObj, false);
+      }
     }
   } finally {
     for (const tm of activeTimers) tm.cancelled = true;
