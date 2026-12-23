@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runProgramAsync, START_ADDRESS, type RunOptions, type RunResult } from "../src/interpreter/index.js";
+import { formatAriosCode } from "../src/ui/formatter.js";
 import {
   decodeCodeFromUrl,
   decodeCompressedFromUrl,
@@ -1473,5 +1474,136 @@ clear cache
     const pmFib = await run("use math\nprint(nth fibonacci 10)", { practiceMode: true });
     expect(pmFib.ok).toBe(false);
     expect(pmFib.error?.message).toMatch(/Practice Mode/i);
+  });
+});
+
+describe("Arios v16 (Phase 4): Testing, Storage, Breakpoints, Profiler, Formatter & Exports", () => {
+  it("supports test/setup/assert/expect/run tests and reports failures with line numbers", async () => {
+    expect((await run('test "a" do assert 1 == 1')).error?.message).toMatch(/needs: use test/i);
+    const r = await run(`
+use test
+setup { startVal = 10 }
+test "passOne" do {
+    expect [startVal + 5] to equal 15
+    expect [10 / 0] to fail with "zero"
+    expect [3.1415] to be close to 3.14 within 0.01
+    expect [[1, 2, 3]] to contain 2
+    assert 2 < 5
+}
+test "failOne" do {
+    expect [1 + 1] to equal 99
+}
+run tests
+`);
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.testReports?.length).toBe(2);
+    expect(r.testReports?.[0].ok).toBe(true);
+    expect(r.testReports?.[1].ok).toBe(false);
+    expect(r.output.some((ln) => ln.includes("1 passed, 1 failed"))).toBe(true);
+
+    // Tests do NOT run during a normal run unless run tests / runTestsOnly is given
+    const skip = await run('use test\ntest "skipMe" do assert 1 == 2');
+    expect(skip.ok).toBe(true);
+    expect(skip.definedTests).toEqual(["skipMe"]);
+    expect(skip.testReports).toBeUndefined();
+  });
+
+  it("supports browser storage roundtrip (incl. sets, dicts, tables) and 5 MB file helpers", async () => {
+    const store = new Map<string, string>();
+    let wroteFile = "";
+    const r = await run(
+      `
+use data, storage
+t = load sample "cities"
+save {"a": 1, "b": {2, 3}} as "combo"
+save [t] as "myTbl"
+print(saved "combo" exists, saved "nope" exists)
+c = load "combo"
+print(c["a"])
+tb = load "myTbl"
+print(size of [tb])
+print(length of [list saved])
+delete saved "combo"
+print(saved "combo" exists)
+txt = read text file
+print(txt)
+write "hello" to file "notes.txt"
+`,
+      {
+        onStorageSave: async (k, v) => { store.set(k, v); },
+        onStorageLoad: async (k) => store.get(k) ?? null,
+        onStorageDelete: async (k) => { store.delete(k); },
+        onStorageList: async () => Array.from(store.keys()),
+        onStorageClearAll: async () => { store.clear(); return true; },
+        onPickTextFile: async () => "fileContents",
+        onWriteTextFile: (_fn, content) => { wroteFile = content; },
+      },
+    );
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output).toEqual(["1 0", "1", "[5, 4]", "2", "0", "fileContents"]);
+    expect(wroteFile).toBe("hello");
+    expect((await run('use storage\nx = load "missing"', { onStorageLoad: async () => null })).error?.message).toMatch(/No saved value/i);
+  });
+
+  it("supports breakpoints, call stack, profiler, safe formatter, and export / import only", async () => {
+    const pauses: Array<{ line: number; stack: string[] }> = [];
+    const bp = await run(
+      `
+inner(x) = {
+    breakpoint
+    return x * 2
+}
+print(inner(4))
+`,
+      {
+        onStep: async (info) => {
+          pauses.push({ line: info.line, stack: info.callStack ?? [] });
+        },
+        breakpoints: [3],
+      },
+    );
+    expect(bp.ok, bp.error?.message).toBe(true);
+    expect(pauses.some((p) => p.line === 3 && p.stack.some((s) => s.includes("inner")))).toBe(true);
+
+    const prof = await run(`
+profile {
+    s = 0
+    for i from 1 to 5 do {
+        s += i
+        i++
+    }
+}
+print(s)
+`);
+    expect(prof.ok, prof.error?.message).toBe(true);
+    expect(prof.output).toEqual(["15"]);
+    expect(prof.profileStats && prof.profileStats.length).toBeGreaterThan(0);
+
+    const fmt = formatAriosCode("a=1\nif a==1 then {\nput hi   there\n}");
+    expect(fmt.ok).toBe(true);
+    expect(fmt.formatted).toBe("a=1\nif a==1 then {\n    put hi   there\n}");
+    expect(formatAriosCode("if a = 1").ok).toBe(false);
+
+    // Module exports: no export shares nothing; selective import & clash errors work
+    const libs: Record<string, string> = {
+      secretLib: "hidden(x) = x + 1",
+      mathLib: "export doubleIt, tripleIt\ndoubleIt(x) = x * 2\ntripleIt(x) = x * 3",
+    };
+    const sel = await run("import <mathLib> only [doubleIt]\nprint(doubleIt(6))", {
+      onLoadImport: async ({ target }) => libs[target],
+    });
+    expect(sel.ok, sel.error?.message).toBe(true);
+    expect(sel.output).toEqual(["12"]);
+
+    const clash = await run("doubleIt = 5\nimport <mathLib>", {
+      onLoadImport: async ({ target }) => libs[target],
+    });
+    expect(clash.ok).toBe(false);
+    expect(clash.error?.message).toMatch(/Name clash.*only/i);
+
+    const noExp = await run("import <secretLib>\nprint(hidden(1))", {
+      onLoadImport: async ({ target }) => libs[target],
+    });
+    expect(noExp.ok).toBe(false);
   });
 });

@@ -1,4 +1,47 @@
 export const EXAMPLES: Record<string, string> = {
+  unitTestDemo: `use test
+addNums(a, b) = a + b
+divide(a, b) = a / b
+
+setup {
+    startVal = 10
+}
+
+test "adds numbers" do {
+    expect [addNums(2, 3)] to equal 5
+    assert startVal == 10 message "setup should set startVal"
+}
+
+test "catches divide by zero" do {
+    expect [divide(10, 0)] to fail with "zero"
+}
+
+test "close and contain" do {
+    expect [3.1415] to be close to 3.14 within 0.01
+    expect [[1, 2, 3]] to contain 2
+}
+
+run tests`,
+
+  todoStorageDemo: `use storage
+todos = ["Learn Arios", "Build a project"]
+save [todos] as "myTodos"
+if saved "myTodos" exists then {
+    loaded = load "myTodos"
+    put Loaded todos: [loaded]
+}
+put Saved keys: [list saved]`,
+
+  v16ToolsDemo: `profile {
+    acc = 0
+    for i from 1 to 20 do {
+        acc += i
+        i++
+    }
+}
+put profiled acc: [acc]
+export acc`,
+
   graphShortestPathDemo: `use dsa
 g = new graph
 connect "A" to "B" in [g] with weight 4
@@ -861,6 +904,20 @@ yield 5`,
 
   errRaiseError: `<-- Fail: uncaught raise stops with line number -->
 raise "something went wrong"`,
+
+  errTestNeedsUse: `<-- Fail: test group keyword used without 'use test' -->
+test "oops" do assert 1 == 1`,
+
+  errStorageNeedsUse: `<-- Fail: storage group keyword used without 'use storage' -->
+save 5 as "x"`,
+
+  errMissingSaved: `<-- Fail: loading a saved key that does not exist -->
+use storage
+val = load "doesNotExist"`,
+
+  errAssertFail: `<-- Fail: failing assertion inside run tests -->
+use test
+assert 1 == 2 message "one is not two"`,
 
   errMathNeedsUse: `<-- Fail: math group keyword used without 'use math' -->
 x = sin of 90 degrees`,

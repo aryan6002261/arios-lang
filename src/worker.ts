@@ -1,12 +1,22 @@
 import { runProgramAsync } from "./interpreter/index.js";
-import type { ChartPayload, RunResult, StepInfo } from "./interpreter/index.js";
+import type { ChartPayload, ProfileLineStat, RunResult, StepInfo, TestCaseReport } from "./interpreter/index.js";
 
 export type WorkerIncomingMessage =
-  | { type: "run"; code: string; stepMode: boolean; practiceMode?: boolean }
+  | {
+      type: "run";
+      code: string;
+      stepMode: boolean;
+      practiceMode?: boolean;
+      breakpoints?: number[];
+      enableProfiling?: boolean;
+      runTestsOnly?: boolean;
+    }
   | { type: "inputResponse"; id: number; value: string }
   | { type: "confirmImportResponse"; id: number; allowed: boolean }
   | { type: "loadImportResponse"; id: number; source?: string; error?: string }
   | { type: "pickCsvResponse"; id: number; csv?: string; error?: string }
+  | { type: "storageResponse"; id: number; value?: string | null; list?: string[]; allowed?: boolean; error?: string }
+  | { type: "pickTextFileResponse"; id: number; text?: string; error?: string }
   | { type: "stepNext" }
   | { type: "stepContinue" };
 
@@ -19,6 +29,15 @@ export type WorkerOutgoingMessage =
   | { type: "pickCsv"; id: number }
   | { type: "saveCsv"; filename: string; csvText: string }
   | { type: "showChart"; payload: ChartPayload }
+  | { type: "storageSave"; id: number; key: string; jsonValue: string }
+  | { type: "storageLoad"; id: number; key: string }
+  | { type: "storageDelete"; id: number; key: string }
+  | { type: "storageList"; id: number }
+  | { type: "storageClearAll"; id: number }
+  | { type: "pickTextFile"; id: number }
+  | { type: "writeTextFile"; filename: string; content: string }
+  | { type: "profileReport"; stats: ProfileLineStat[] }
+  | { type: "testReport"; reports: TestCaseReport[] }
   | { type: "step"; info: StepInfo }
   | { type: "done"; result: RunResult };
 
@@ -33,6 +52,8 @@ const pendingInputs = new Map<number, (value: string) => void>();
 const pendingConfirm = new Map<number, (allowed: boolean) => void>();
 const pendingImport = new Map<number, { resolve: (source: string) => void; reject: (err: Error) => void }>();
 const pendingCsv = new Map<number, { resolve: (csv: string) => void; reject: (err: Error) => void }>();
+const pendingStorage = new Map<number, { resolve: (msg: Extract<WorkerIncomingMessage, { type: "storageResponse" }>) => void; reject: (err: Error) => void }>();
+const pendingTextFile = new Map<number, { resolve: (text: string) => void; reject: (err: Error) => void }>();
 let pendingStepResolve: (() => void) | null = null;
 let stepMode = false;
 let nextId = 1;
@@ -74,6 +95,26 @@ workerScope.onmessage = (event: MessageEvent<WorkerIncomingMessage>): void => {
       pendingCsv.delete(msg.id);
       if (msg.error) entry.reject(new Error(msg.error));
       else entry.resolve(msg.csv ?? "");
+    }
+    return;
+  }
+
+  if (msg.type === "storageResponse") {
+    const entry = pendingStorage.get(msg.id);
+    if (entry) {
+      pendingStorage.delete(msg.id);
+      if (msg.error) entry.reject(new Error(msg.error));
+      else entry.resolve(msg);
+    }
+    return;
+  }
+
+  if (msg.type === "pickTextFileResponse") {
+    const entry = pendingTextFile.get(msg.id);
+    if (entry) {
+      pendingTextFile.delete(msg.id);
+      if (msg.error) entry.reject(new Error(msg.error));
+      else entry.resolve(msg.text ?? "");
     }
     return;
   }
@@ -144,6 +185,60 @@ workerScope.onmessage = (event: MessageEvent<WorkerIncomingMessage>): void => {
       onShowChart(payload: ChartPayload): void {
         workerScope.postMessage({ type: "showChart", payload });
       },
+      onStorageSave(key: string, jsonValue: string): Promise<void> {
+        return new Promise<void>((resolve, reject) => {
+          const id = nextId++;
+          pendingStorage.set(id, { resolve: () => resolve(), reject });
+          workerScope.postMessage({ type: "storageSave", id, key, jsonValue });
+        });
+      },
+      onStorageLoad(key: string): Promise<string | null> {
+        return new Promise<string | null>((resolve, reject) => {
+          const id = nextId++;
+          pendingStorage.set(id, { resolve: (m) => resolve(m.value ?? null), reject });
+          workerScope.postMessage({ type: "storageLoad", id, key });
+        });
+      },
+      onStorageDelete(key: string): Promise<void> {
+        return new Promise<void>((resolve, reject) => {
+          const id = nextId++;
+          pendingStorage.set(id, { resolve: () => resolve(), reject });
+          workerScope.postMessage({ type: "storageDelete", id, key });
+        });
+      },
+      onStorageList(): Promise<string[]> {
+        return new Promise<string[]>((resolve, reject) => {
+          const id = nextId++;
+          pendingStorage.set(id, { resolve: (m) => resolve(m.list ?? []), reject });
+          workerScope.postMessage({ type: "storageList", id });
+        });
+      },
+      onStorageClearAll(): Promise<boolean> {
+        return new Promise<boolean>((resolve, reject) => {
+          const id = nextId++;
+          pendingStorage.set(id, { resolve: (m) => resolve(Boolean(m.allowed)), reject });
+          workerScope.postMessage({ type: "storageClearAll", id });
+        });
+      },
+      onPickTextFile(): Promise<string> {
+        return new Promise<string>((resolve, reject) => {
+          const id = nextId++;
+          pendingTextFile.set(id, { resolve, reject });
+          workerScope.postMessage({ type: "pickTextFile", id });
+        });
+      },
+      onWriteTextFile(filename: string, content: string): void {
+        workerScope.postMessage({ type: "writeTextFile", filename, content });
+      },
+      onProfileReport(stats: ProfileLineStat[]): void {
+        workerScope.postMessage({ type: "profileReport", stats });
+      },
+      onTestReport(reports: TestCaseReport[]): void {
+        workerScope.postMessage({ type: "testReport", reports });
+      },
+      breakpoints: msg.breakpoints,
+      enableProfiling: Boolean(msg.enableProfiling),
+      runTestsOnly: Boolean(msg.runTestsOnly),
       onStep: msg.stepMode
         ? async (info: StepInfo): Promise<void> => {
             if (!stepMode) return;

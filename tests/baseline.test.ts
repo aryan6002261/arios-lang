@@ -11,6 +11,7 @@ const templateSrc = readFileSync(resolve(__dirname, "../public/libraries/templat
 describe("Arios v12 examples, tutorial lessons, and keyword docs", () => {
   it("runs every working example cleanly and verifies every error demo fails/stops as expected", async () => {
     for (const [key, code] of Object.entries(EXAMPLES)) {
+      const store = new Map<string, string>();
       const inputs =
         key === "untilDemo" || key === "interactiveAgeLoop"
           ? ["abc", "-1", "20"]
@@ -23,6 +24,11 @@ describe("Arios v12 examples, tutorial lessons, and keyword docs", () => {
       const res = await runProgramAsync(code, {
         yieldToUI: false,
         onInput: async () => inputs[idx++] ?? "0",
+        onStorageSave: async (k, v) => { store.set(k, v); },
+        onStorageLoad: async (k) => store.get(k) ?? null,
+        onStorageDelete: async (k) => { store.delete(k); },
+        onStorageList: async () => Array.from(store.keys()),
+        onStorageClearAll: async () => { store.clear(); return true; },
         onLoadImport: async ({ target }) => {
           if (isErr) throw new Error("Library not found");
           if (target === "template") return templateSrc;
@@ -42,14 +48,18 @@ describe("Arios v12 examples, tutorial lessons, and keyword docs", () => {
     }
   });
 
-  it("runs all 41 tutorial lessons cleanly", async () => {
-    expect(LESSONS.length).toBe(41);
+  it("runs all 43 tutorial lessons cleanly", async () => {
+    expect(LESSONS.length).toBe(43);
     for (const lesson of LESSONS) {
+      const store = new Map<string, string>();
       const inputs = lesson.id === "until" ? ["bad", "0", "25"] : ["Asha", "19", "9.5", "Delhi"];
       let idx = 0;
       const res = await runProgramAsync(lesson.code, {
         yieldToUI: false,
         onInput: async () => inputs[idx++] ?? "0",
+        onStorageSave: async (k, v) => { store.set(k, v); },
+        onStorageLoad: async (k) => store.get(k) ?? null,
+        onStorageList: async () => Array.from(store.keys()),
         onLoadImport: async ({ target }) => {
           if (target === "template") return templateSrc;
           throw new Error(`Unexpected import: ${target}`);
@@ -61,11 +71,15 @@ describe("Arios v12 examples, tutorial lessons, and keyword docs", () => {
 
   it("verifies every keyword doc example runs and matches its displayed result", async () => {
     for (const kw of KEYWORD_DOCS) {
+      const store = new Map<string, string>();
       const inputs = kw.inputs ?? [];
       let idx = 0;
       const res = await runProgramAsync(kw.example, {
         yieldToUI: false,
         onInput: async () => inputs[idx++] ?? "0",
+        onStorageSave: async (k, v) => { store.set(k, v); },
+        onStorageLoad: async (k) => store.get(k) ?? null,
+        onStorageList: async () => Array.from(store.keys()),
         onLoadImport: async ({ target }) => {
           if (target === "template") return templateSrc;
           throw new Error(`Unexpected import: ${target}`);

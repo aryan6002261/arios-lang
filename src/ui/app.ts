@@ -1,7 +1,7 @@
 import "bootstrap/dist/css/bootstrap.min.css";
 import Modal from "bootstrap/js/dist/modal";
 import Offcanvas from "bootstrap/js/dist/offcanvas";
-import type { ErrorInfo, FunctionSnapshot, ImportRequest, InputRequest, RunResult, StepInfo, VariableSnapshot } from "../interpreter/index.js";
+import type { ErrorInfo, FunctionSnapshot, ImportRequest, InputRequest, ProfileLineStat, RunResult, StepInfo, TestCaseReport, VariableSnapshot } from "../interpreter/index.js";
 import type { WorkerOutgoingMessage } from "../worker.js";
 import { renderChartElement } from "./charts.js";
 import {
@@ -10,6 +10,7 @@ import {
   encodeCompressedForUrl,
 } from "./compression.js";
 import { EXAMPLES } from "./examples.js";
+import { formatAriosCode } from "./formatter.js";
 import { findBestMatches, getErrorHint } from "./helperBot.js";
 import { renderHighlightedCode } from "./highlight.js";
 import { KEYWORD_DOCS, type KeywordDoc } from "./keywordDocs.js";
@@ -70,6 +71,18 @@ const helperInput = byId<HTMLInputElement>("helper-input");
 const helperAskBtn = byId<HTMLButtonElement>("helper-ask-btn");
 const helperResults = byId<HTMLElement>("helper-results");
 const practiceModeToggle = document.getElementById("practice-mode-toggle") as HTMLInputElement | null;
+const formatBtn = document.getElementById("format-btn") as HTMLButtonElement | null;
+const profileBtn = document.getElementById("profile-btn") as HTMLButtonElement | null;
+const runTestsBtn = document.getElementById("run-tests-btn") as HTMLButtonElement | null;
+const refreshSavedBtn = document.getElementById("refresh-saved-btn") as HTMLButtonElement | null;
+const testsPanelBody = document.getElementById("tests-panel-body");
+const profilePanelBody = document.getElementById("profile-panel-body");
+const savedDataBody = document.getElementById("saved-data-body");
+const librariesListEl = document.getElementById("libraries-list");
+const stepStackLabel = document.getElementById("step-stack-label");
+
+const ARIOS_DATA_PREFIX = "arios-data:";
+const breakpoints = new Set<number>();
 
 let currentErrorLine: number | null = null;
 let currentStepLine: number | null = null;
@@ -192,10 +205,17 @@ function updateLineNumbers(): void {
   for (let i = 1; i <= lineCount; i++) {
     const span = document.createElement("span");
     let cls = "line-num";
+    if (breakpoints.has(i)) cls += " is-breakpoint";
     if (i === currentErrorLine) cls += " is-error";
     else if (i === currentStepLine) cls += " is-step";
     span.className = cls;
     span.textContent = String(i);
+    span.title = breakpoints.has(i) ? `Remove breakpoint on line ${i}` : `Set breakpoint on line ${i}`;
+    span.addEventListener("click", () => {
+      if (breakpoints.has(i)) breakpoints.delete(i);
+      else breakpoints.add(i);
+      updateLineNumbers();
+    });
     numFrag.appendChild(span);
 
     const band = document.createElement("div");
@@ -539,6 +559,11 @@ function showStepPause(info: StepInfo): void {
   currentErrorLine = null;
   stepLineLabel.textContent = `Line ${info.line}`;
   stepBar.classList.remove("d-none");
+  if (stepStackLabel) {
+    stepStackLabel.textContent = info.callStack && info.callStack.length > 0
+      ? `Stack: ${info.callStack.join(" → ")}`
+      : "";
+  }
   renderVariables(info.variables);
   renderFunctions(info.functions);
   updateLineNumbers();
@@ -606,7 +631,167 @@ function continueFromStep(): void {
   activeWorker?.postMessage({ type: "stepContinue" });
 }
 
-function startExecution(stepMode: boolean): void {
+function renderSavedDataViewer(): void {
+  if (!savedDataBody) return;
+  const keys: string[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(ARIOS_DATA_PREFIX)) keys.push(k.slice(ARIOS_DATA_PREFIX.length));
+    }
+  } catch {
+    savedDataBody.textContent = "Browser storage unavailable.";
+    return;
+  }
+  keys.sort();
+  if (keys.length === 0) {
+    const sp = document.createElement("span");
+    sp.className = "text-body-secondary";
+    sp.textContent = 'No saved items yet. Use "use storage" and save [x] as "name".';
+    savedDataBody.replaceChildren(sp);
+    return;
+  }
+  const list = document.createElement("div");
+  list.className = "d-flex flex-column gap-1";
+  for (const k of keys) {
+    const row = document.createElement("div");
+    row.className = "d-flex align-items-center justify-content-between gap-2 border rounded px-2 py-1";
+    const info = document.createElement("span");
+    info.className = "font-monospace text-truncate";
+    const raw = localStorage.getItem(ARIOS_DATA_PREFIX + k) ?? "";
+    info.textContent = `${k} = ${raw.slice(0, 80)}${raw.length > 80 ? "..." : ""}`;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn btn-outline-danger btn-sm py-0 px-2";
+    del.textContent = "Delete";
+    del.addEventListener("click", () => {
+      localStorage.removeItem(ARIOS_DATA_PREFIX + k);
+      renderSavedDataViewer();
+    });
+    row.appendChild(info);
+    row.appendChild(del);
+    list.appendChild(row);
+  }
+  savedDataBody.replaceChildren(list);
+}
+
+function renderProfileReport(stats: ProfileLineStat[]): void {
+  if (!profilePanelBody) return;
+  if (stats.length === 0) {
+    profilePanelBody.classList.add("d-none");
+    return;
+  }
+  profilePanelBody.classList.remove("d-none");
+  const title = document.createElement("div");
+  title.className = "fw-semibold mb-1";
+  title.textContent = "Profiler (slowest lines first):";
+  const tbl = document.createElement("table");
+  tbl.className = "table table-sm table-bordered mb-0";
+  const thead = document.createElement("thead");
+  const hr = document.createElement("tr");
+  for (const h of ["Line", "Hits", "Time (ms)"]) {
+    const th = document.createElement("th");
+    th.textContent = h;
+    hr.appendChild(th);
+  }
+  thead.appendChild(hr);
+  tbl.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  for (const rowStat of stats.slice(0, 12)) {
+    const tr = document.createElement("tr");
+    for (const val of [String(rowStat.line), String(rowStat.hits), rowStat.timeMs.toFixed(3)]) {
+      const td = document.createElement("td");
+      td.textContent = val;
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  tbl.appendChild(tbody);
+  profilePanelBody.replaceChildren(title, tbl);
+}
+
+function renderTestReports(reports: TestCaseReport[]): void {
+  if (!testsPanelBody) return;
+  if (reports.length === 0) return;
+  const frag = document.createDocumentFragment();
+  for (const r of reports) {
+    const div = document.createElement("div");
+    div.className = `px-2 py-1 mb-1 rounded border ${r.ok ? "border-success text-success" : "border-danger text-danger"}`;
+    div.textContent = r.ok ? `PASS: ${r.name}` : `FAIL: ${r.name} (line ${r.line ?? "?"}) — ${r.message ?? ""}`;
+    frag.appendChild(div);
+  }
+  testsPanelBody.replaceChildren(frag);
+}
+
+async function loadLibraryIndex(): Promise<void> {
+  if (!librariesListEl) return;
+  try {
+    const resp = await fetch("libraries/index.json");
+    if (!resp.ok) throw new Error("Missing index");
+    const items = (await resp.json()) as Array<{ name: string; file: string; description: string }>;
+    const ul = document.createElement("ul");
+    ul.className = "mb-0";
+    for (const it of items) {
+      const li = document.createElement("li");
+      const code = document.createElement("code");
+      code.textContent = it.name;
+      li.appendChild(code);
+      li.appendChild(document.createTextNode(` — ${it.description}`));
+      ul.appendChild(li);
+    }
+    librariesListEl.replaceChildren(ul);
+  } catch {
+    librariesListEl.textContent = "Includes template.ars, textHelper.ars, listHelper.ars, and numberHelper.ars.";
+  }
+}
+
+function handleFormatCode(): void {
+  const res = formatAriosCode(editor.value);
+  if (!res.ok) {
+    renderInfo(`Cannot format yet (fix syntax first): ${res.error ?? "parse error"}`);
+    return;
+  }
+  if (!res.changed) {
+    renderInfo("Code is already cleanly formatted.");
+    return;
+  }
+  editor.value = res.formatted;
+  hasUnsavedChanges = true;
+  saveCode();
+  updateLineNumbers();
+  renderHighlightedCode(editor.value, highlightLayer);
+  renderInfo("Code formatted!");
+}
+
+function pickTextFileFromDisk(): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".txt,.ars,.csv,.json,text/plain";
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      if (!file) { reject(new Error("No file selected.")); return; }
+      if (file.size > 5 * 1024 * 1024) { reject(new Error("File exceeds the 5 MB limit.")); return; }
+      void file.text().then(resolve, () => reject(new Error("Could not read file.")));
+    });
+    input.addEventListener("cancel", () => reject(new Error("File selection cancelled.")));
+    input.click();
+  });
+}
+
+function writeTextFileDownload(filename: string, content: string): void {
+  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function startExecution(stepMode: boolean, opts?: { enableProfiling?: boolean; runTestsOnly?: boolean }): void {
   if (isRunning) stopExecution();
   const code = editor.value;
   currentErrorLine = null;
@@ -668,6 +853,54 @@ function startExecution(stepMode: boolean): void {
       ensureOutputStarted();
       outputArea.appendChild(renderChartElement(msg.payload));
       outputArea.scrollTop = outputArea.scrollHeight;
+    } else if (msg.type === "storageSave") {
+      try {
+        localStorage.setItem(ARIOS_DATA_PREFIX + msg.key, msg.jsonValue);
+        renderSavedDataViewer();
+        if (activeWorker === worker) worker.postMessage({ type: "storageResponse", id: msg.id });
+      } catch {
+        if (activeWorker === worker) worker.postMessage({ type: "storageResponse", id: msg.id, error: "Could not save to browser storage." });
+      }
+    } else if (msg.type === "storageLoad") {
+      const val = localStorage.getItem(ARIOS_DATA_PREFIX + msg.key);
+      if (activeWorker === worker) worker.postMessage({ type: "storageResponse", id: msg.id, value: val });
+    } else if (msg.type === "storageDelete") {
+      localStorage.removeItem(ARIOS_DATA_PREFIX + msg.key);
+      renderSavedDataViewer();
+      if (activeWorker === worker) worker.postMessage({ type: "storageResponse", id: msg.id });
+    } else if (msg.type === "storageList") {
+      const names: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(ARIOS_DATA_PREFIX)) names.push(k.slice(ARIOS_DATA_PREFIX.length));
+      }
+      if (activeWorker === worker) worker.postMessage({ type: "storageResponse", id: msg.id, list: names.sort() });
+    } else if (msg.type === "storageClearAll") {
+      const allowed = window.confirm("Delete ALL saved Arios browser data?");
+      if (allowed) {
+        const toDel: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith(ARIOS_DATA_PREFIX)) toDel.push(k);
+        }
+        for (const k of toDel) localStorage.removeItem(k);
+        renderSavedDataViewer();
+      }
+      if (activeWorker === worker) worker.postMessage({ type: "storageResponse", id: msg.id, allowed });
+    } else if (msg.type === "pickTextFile") {
+      try {
+        const text = await pickTextFileFromDisk();
+        if (activeWorker === worker) worker.postMessage({ type: "pickTextFileResponse", id: msg.id, text });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Could not read file.";
+        if (activeWorker === worker) worker.postMessage({ type: "pickTextFileResponse", id: msg.id, error: message });
+      }
+    } else if (msg.type === "writeTextFile") {
+      writeTextFileDownload(msg.filename, msg.content);
+    } else if (msg.type === "profileReport") {
+      renderProfileReport(msg.stats);
+    } else if (msg.type === "testReport") {
+      renderTestReports(msg.reports);
     } else if (msg.type === "step") {
       showStepPause(msg.info);
     } else if (msg.type === "done") {
@@ -697,7 +930,15 @@ function startExecution(stepMode: boolean): void {
     });
   };
 
-  worker.postMessage({ type: "run", code, stepMode, practiceMode: Boolean(practiceModeToggle?.checked) });
+  worker.postMessage({
+    type: "run",
+    code,
+    stepMode,
+    practiceMode: Boolean(practiceModeToggle?.checked),
+    breakpoints: Array.from(breakpoints),
+    enableProfiling: Boolean(opts?.enableProfiling),
+    runTestsOnly: Boolean(opts?.runTestsOnly),
+  });
 }
 
 function clearAll(): void {
@@ -943,6 +1184,16 @@ keywordModalTryBtn.addEventListener("click", () => {
 // Wire events
 runBtn.addEventListener("click", () => startExecution(false));
 stepBtn.addEventListener("click", () => startExecution(true));
+formatBtn?.addEventListener("click", handleFormatCode);
+profileBtn?.addEventListener("click", () => startExecution(false, { enableProfiling: true }));
+runTestsBtn?.addEventListener("click", () => startExecution(false, { runTestsOnly: true }));
+refreshSavedBtn?.addEventListener("click", renderSavedDataViewer);
+editor.addEventListener("keydown", (event: KeyboardEvent) => {
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
+    event.preventDefault();
+    handleFormatCode();
+  }
+});
 stopBtn.addEventListener("click", stopExecution);
 clearBtn.addEventListener("click", clearAll);
 shareBtn.addEventListener("click", () => void shareCode());
@@ -994,6 +1245,8 @@ document.querySelectorAll('[data-bs-dismiss="alert"]').forEach((btn) => {
 
 renderKeywordGroups();
 renderHelperMatches("");
+renderSavedDataViewer();
+void loadLibraryIndex();
 
 // Startup
 function bootstrapApp(): void {

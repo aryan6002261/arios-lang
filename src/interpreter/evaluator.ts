@@ -133,12 +133,14 @@ import type {
   GeneratorState,
   MutationTargetNode,
   PatternNode,
+  ProfileLineStat,
   RunOptions,
   RunResult,
   RuntimeValue,
   Scope,
   StmtNode,
   TableData,
+  TestCaseReport,
   TimerState,
   VariableCell,
   VariableSnapshot,
@@ -207,10 +209,108 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
   const onLoadCsvUrl = typeof options.onLoadCsvUrl === "function" ? options.onLoadCsvUrl : null;
   const onSaveCsv = typeof options.onSaveCsv === "function" ? options.onSaveCsv : null;
   const onShowChart = typeof options.onShowChart === "function" ? options.onShowChart : null;
+  const onStorageSave = typeof options.onStorageSave === "function" ? options.onStorageSave : null;
+  const onStorageLoad = typeof options.onStorageLoad === "function" ? options.onStorageLoad : null;
+  const onStorageDelete = typeof options.onStorageDelete === "function" ? options.onStorageDelete : null;
+  const onStorageList = typeof options.onStorageList === "function" ? options.onStorageList : null;
+  const onStorageClearAll = typeof options.onStorageClearAll === "function" ? options.onStorageClearAll : null;
+  const onPickTextFile = typeof options.onPickTextFile === "function" ? options.onPickTextFile : null;
+  const onWriteTextFile = typeof options.onWriteTextFile === "function" ? options.onWriteTextFile : null;
+  const onProfileReport = typeof options.onProfileReport === "function" ? options.onProfileReport : null;
+  const onTestReport = typeof options.onTestReport === "function" ? options.onTestReport : null;
+  const breakpointSet = new Set<number>(options.breakpoints ?? []);
+  const callStack: string[] = [];
+  let profileDepth = options.enableProfiling ? 1 : 0;
+  const profileMap = new Map<number, { hits: number; timeMs: number }>();
+  const registeredTests: Array<{ name: string; body: StmtNode[]; line: number }> = [];
+  let setupBody: StmtNode[] | null = null;
+  const testReports: TestCaseReport[] = [];
   const shouldStop = typeof options.shouldStop === "function" ? options.shouldStop : () => false;
   const yieldToUI = Boolean(options.yieldToUI);
   const practiceMode = Boolean(options.practiceMode);
   const fnMemoCache = new Map<string, Map<string, RuntimeValue>>();
+  const MAX_TEXT_FILE_BYTES = 5 * 1024 * 1024;
+
+  function serializeForStorage(val: RuntimeValue): string {
+    const enc = (v: RuntimeValue): unknown => {
+      if (v.type === "nothing") return { $t: "nothing" };
+      if (v.type === "int") return v.big !== undefined ? { $t: "bigint", v: v.big.toString() } : v.value;
+      if (v.type === "float") return { $t: "float", v: v.value };
+      if (v.type === "bool") return { $t: "bool", v: v.value };
+      if (v.type === "str") return v.value;
+      if (v.type === "list") return v.value.map(enc);
+      if (v.type === "set") return { $t: "set", v: v.value.map(enc) };
+      if (v.type === "dict") return { $t: "dict", v: v.value.map((e) => [enc(e.key), enc(e.value)]) };
+      if (v.type === "table") return { $t: "table", cols: v.value.columns, rows: v.value.rows.map((r) => r.map(enc)) };
+      return formatRuntimeValue(v, false);
+    };
+    return JSON.stringify(enc(val));
+  }
+
+  function deserializeFromStorage(jsonText: string, line: number): RuntimeValue {
+    const dec = (x: unknown): RuntimeValue => {
+      if (x === null || x === undefined) return { type: "nothing", value: null, displayValue: "nothing" };
+      if (typeof x === "number") return { type: Number.isInteger(x) ? "int" : "float", value: x, displayValue: String(x) };
+      if (typeof x === "string") return { type: "str", value: x, displayValue: x };
+      if (Array.isArray(x)) {
+        const items = x.map(dec);
+        return { type: "list", value: items, displayValue: formatRuntimeValue({ type: "list", value: items }) };
+      }
+      if (typeof x === "object") {
+        const rec = x as Record<string, unknown>;
+        if (rec.$t === "nothing") return { type: "nothing", value: null, displayValue: "nothing" };
+        if (rec.$t === "bigint") {
+          const b = BigInt(String(rec.v));
+          return { type: "int", value: Number(b), big: b, displayValue: b.toString() };
+        }
+        if (rec.$t === "float") return { type: "float", value: Number(rec.v), displayValue: formatDisplayValue("float", Number(rec.v)) };
+        if (rec.$t === "bool") return BOOL_MODE.make(Boolean(rec.v));
+        if (rec.$t === "set") return makeSet((rec.v as unknown[]).map(dec), line);
+        if (rec.$t === "dict") {
+          const pairs = (rec.v as unknown[][]).map(([k, v]) => ({ key: dec(k), value: dec(v) }));
+          return makeDict(pairs, line);
+        }
+        if (rec.$t === "table") {
+          const tbl: TableData = { columns: rec.cols as string[], rows: (rec.rows as unknown[][]).map((r) => r.map(dec)) };
+          return makeTableValue(tbl);
+        }
+      }
+      return { type: "str", value: String(x), displayValue: String(x) };
+    };
+    return dec(JSON.parse(jsonText));
+  }
+
+  function getProfileStats(): ProfileLineStat[] {
+    return Array.from(profileMap.entries())
+      .map(([ln, st]) => ({ line: ln, hits: st.hits, timeMs: Math.round(st.timeMs * 1000) / 1000 }))
+      .sort((a, b) => b.timeMs - a.timeMs || b.hits - a.hits);
+  }
+
+  async function runRegisteredTests(filterName: string | null): Promise<void> {
+    const selected = filterName
+      ? registeredTests.filter((t) => t.name.includes(filterName))
+      : registeredTests;
+    for (const tc of selected) {
+      if (shouldStop()) throw new StoppedError();
+      const testScope: Scope = { vars: new Map(), parent: globalScopeObj };
+      try {
+        if (setupBody) await execBlock(setupBody, testScope, false);
+        await execBlock(tc.body, testScope, false);
+        testReports.push({ name: tc.name, ok: true });
+        emitOutput(`PASS: ${tc.name}`, tc.line);
+      } catch (err) {
+        if (err instanceof StoppedError) throw err;
+        const line = err instanceof LanguageError ? err.line : tc.line;
+        const msg = err instanceof Error ? err.message : String(err);
+        testReports.push({ name: tc.name, ok: false, line, message: msg });
+        emitOutput(`FAIL: ${tc.name} (line ${line}) — ${msg}`, line);
+      }
+    }
+    const passed = testReports.filter((r) => r.ok).length;
+    const failed = testReports.length - passed;
+    emitOutput(`Tests: ${passed} passed, ${failed} failed (${testReports.length} total)`, 1);
+    if (onTestReport) onTestReport([...testReports]);
+  }
 
   function requireNotPracticeMode(solverName: string, line: number): void {
     if (practiceMode) {
@@ -650,6 +750,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
     }
 
     callDepth++;
+    callStack.push(`${fn.name} (line ${line})`);
     try {
       const signal = await execBlock(fn.body, localScope, false);
       if (signal && signal.kind === "return") {
@@ -664,6 +765,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         throw new LanguageError(`Cannot jump to label '${signal.label}' outside function '${fn.name}'.`, signal.line, "Evaluator");
       }
     } finally {
+      callStack.pop();
       callDepth--;
       for (const cell of localScope.vars.values()) memory.delete(cell.address);
     }
@@ -758,7 +860,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
     }
   }
 
-  async function loadAndRunImport(target: string, line: number): Promise<void> {
+  async function loadAndRunImport(target: string, line: number, onlyNames?: string[]): Promise<void> {
     const isUrl = /^https:\/\//i.test(target);
     const key = isUrl ? target : `lib:${target.replace(/\.ars$/i, "")}`;
 
@@ -809,9 +911,41 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
     try {
       const libTokens = tokenize(source);
       const libStmts = parse(libTokens);
-      const libSignal = await execBlock(libStmts, globalScopeObj, true);
+      const libScope: Scope = { vars: new Map(), parent: globalScopeObj };
+      const exportedNames = new Set<string>();
+      for (const st of libStmts) {
+        if (st.type === "EXPORT_DECL") for (const nm of st.names) exportedNames.add(nm);
+      }
+      const prevFns = new Set(functions.keys());
+      const libSignal = await execBlock(libStmts, libScope, true);
       if (libSignal && libSignal.kind === "goto") {
         throw new LanguageError(`Cannot jump to label '${libSignal.label}' outside imported file '${target}'.`, libSignal.line, "Evaluator");
+      }
+      // File with no export shares nothing!
+      const newFnNames = Array.from(functions.keys()).filter((fnName) => !prevFns.has(fnName));
+      const newFnDefs = new Map<string, FuncDefNode>();
+      for (const fnName of newFnNames) {
+        newFnDefs.set(fnName, functions.get(fnName)!);
+        functions.delete(fnName);
+      }
+      if (exportedNames.size > 0) {
+        const chosen = onlyNames ?? Array.from(exportedNames);
+        for (const nm of chosen) {
+          if (!exportedNames.has(nm)) {
+            throw new LanguageError(`'${nm}' is not exported by '${target}'.`, line, "Evaluator");
+          }
+          if (globalScopeObj.vars.has(nm) || functions.has(nm)) {
+            throw new LanguageError(
+              `Name clash importing '${nm}' from '${target}'. Import fewer names using: import <${target}> only [...]`,
+              line,
+              "Evaluator",
+            );
+          }
+          const cell = libScope.vars.get(nm);
+          if (cell) writeVariable(globalScopeObj, nm, cellToRuntimeValue(cell), { line });
+          const fnDef = newFnDefs.get(nm);
+          if (fnDef) functions.set(nm, fnDef);
+        }
       }
       loadedImports.add(key);
     } catch (err) {
@@ -2561,6 +2695,41 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         const items: RuntimeValue[] = arr.map((x) => ({ type: Number.isInteger(x) ? "int" : "float", value: x, displayValue: String(x) }));
         return { type: "list", value: items, displayValue: formatRuntimeValue({ type: "list", value: items }) };
       }
+      case "STORAGE_LOAD": {
+        const key = formatRuntimeValue(await evalExpr(node.keyNode, scope), false);
+        if (!onStorageLoad) throw new LanguageError("Browser storage is unavailable in this environment.", node.line, "Evaluator");
+        const raw = await onStorageLoad(key);
+        if (raw === null || raw === undefined) {
+          throw new LanguageError(`No saved value named '${key}'.`, node.line, "Evaluator", "notFound");
+        }
+        return deserializeFromStorage(raw, node.line);
+      }
+      case "STORAGE_EXISTS": {
+        const key = formatRuntimeValue(await evalExpr(node.keyNode, scope), false);
+        if (!onStorageLoad) return BOOL_MODE.make(false);
+        const raw = await onStorageLoad(key);
+        return BOOL_MODE.make(raw !== null && raw !== undefined);
+      }
+      case "STORAGE_LIST": {
+        if (!onStorageList) return { type: "list", value: [], displayValue: "[]" };
+        const names = await onStorageList();
+        const items: RuntimeValue[] = names.map((nm) => ({ type: "str", value: nm, displayValue: nm }));
+        return { type: "list", value: items, displayValue: formatRuntimeValue({ type: "list", value: items }) };
+      }
+      case "READ_TEXT_FILE": {
+        if (!onPickTextFile) throw new LanguageError("File picker is unavailable in this environment.", node.line, "Evaluator");
+        const text = await onPickTextFile();
+        if (text.length > MAX_TEXT_FILE_BYTES) throw new LanguageError("File exceeds the 5 MB limit.", node.line, "Evaluator");
+        return { type: "str", value: text, displayValue: text };
+      }
+      case "READ_LINES_FILE": {
+        if (!onPickTextFile) throw new LanguageError("File picker is unavailable in this environment.", node.line, "Evaluator");
+        const text = await onPickTextFile();
+        if (text.length > MAX_TEXT_FILE_BYTES) throw new LanguageError("File exceeds the 5 MB limit.", node.line, "Evaluator");
+        const items: RuntimeValue[] = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map((ln) => ({ type: "str", value: ln, displayValue: ln }));
+        return { type: "list", value: items, displayValue: formatRuntimeValue({ type: "list", value: items }) };
+      }
+
       case "ALGO_COIN_WAYS": {
         const target = Number((await evalExpr(node.targetNode, scope)).value);
         const coinsVal = await evalExpr(node.coinsNode, scope);
@@ -2900,17 +3069,124 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
       const stmt = stmtList[stmtIdx];
       await tick();
 
-      if (onStep && !isImport) {
-        await onStep({ line: stmt.line, variables: snapshotGlobals(), functions: snapshotFunctions() });
+      if (onStep && !isImport && (stmt.type === "BREAKPOINT" || breakpointSet.has(stmt.line) || breakpointSet.size === 0)) {
+        await onStep({ line: stmt.line, variables: snapshotGlobals(), functions: snapshotFunctions(), callStack: [...callStack] });
         if (shouldStop()) throw new StoppedError();
       }
 
+      const profStart = profileDepth > 0 ? (typeof performance !== "undefined" ? performance.now() : Date.now()) : 0;
       let pendingSignal: FlowSignal | null = null;
 
+      try {
       switch (stmt.type) {
         case "IMPORT":
-          await loadAndRunImport(stmt.target, stmt.line);
+          await loadAndRunImport(stmt.target, stmt.line, stmt.onlyNames);
           break;
+        case "EXPORT_DECL":
+          // Handled by loadAndRunImport when loaded as a module
+          break;
+        case "BREAKPOINT":
+          if (onStep && !isImport) {
+            await onStep({ line: stmt.line, variables: snapshotGlobals(), functions: snapshotFunctions(), callStack: [...callStack] });
+            if (shouldStop()) throw new StoppedError();
+          }
+          break;
+        case "PROFILE_BLOCK":
+          profileDepth++;
+          try {
+            pendingSignal = await execBlock(stmt.body, scope, isImport);
+          } finally {
+            profileDepth--;
+          }
+          if (onProfileReport) onProfileReport(getProfileStats());
+          break;
+        case "TEST_DEF":
+          registeredTests.push({ name: stmt.name, body: stmt.body, line: stmt.line });
+          break;
+        case "SETUP_BLOCK":
+          setupBody = stmt.body;
+          break;
+        case "ASSERT_STMT": {
+          const ok = BOOL_MODE.isTruthy(await evalExpr(stmt.condition, scope));
+          if (!ok) {
+            const msg = stmt.messageNode ? formatRuntimeValue(await evalExpr(stmt.messageNode, scope), false) : "Assertion failed";
+            throw new LanguageError(msg, stmt.line, "Evaluator", "assertion");
+          }
+          break;
+        }
+        case "EXPECT_STMT": {
+          if (stmt.mode === "fail") {
+            let threw = false;
+            let thrownMsg = "";
+            try {
+              await evalExpr(stmt.actualNode, scope);
+            } catch (err) {
+              if (err instanceof StoppedError) throw err;
+              threw = true;
+              thrownMsg = err instanceof Error ? err.message : String(err);
+            }
+            if (!threw) throw new LanguageError("Expected expression to fail, but it succeeded.", stmt.line, "Evaluator", "assertion");
+            if (stmt.expectedNode) {
+              const needle = formatRuntimeValue(await evalExpr(stmt.expectedNode, scope), false);
+              if (!thrownMsg.includes(needle)) {
+                throw new LanguageError(`Expected failure message containing "${needle}", got "${thrownMsg}".`, stmt.line, "Evaluator", "assertion");
+              }
+            }
+            break;
+          }
+          const actual = await evalExpr(stmt.actualNode, scope);
+          const expected = await evalExpr(stmt.expectedNode!, scope);
+          if (stmt.mode === "equal") {
+            if (!valuesEqual(actual, expected)) {
+              throw new LanguageError(`Expected ${formatRuntimeValue(expected, true)}, but got ${formatRuntimeValue(actual, true)}.`, stmt.line, "Evaluator", "assertion");
+            }
+          } else if (stmt.mode === "close") {
+            const within = await evalExpr(stmt.withinNode!, scope);
+            if (!isNumeric(actual) || !isNumeric(expected) || !isNumeric(within)) {
+              throw new LanguageError("'expect ... to be close to ... within ...' requires numbers.", stmt.line, "Evaluator", "assertion");
+            }
+            if (Math.abs(actual.value - expected.value) > within.value) {
+              throw new LanguageError(`Expected ${actual.value} to be within ${within.value} of ${expected.value}.`, stmt.line, "Evaluator", "assertion");
+            }
+          } else if (stmt.mode === "contain") {
+            if (!comparePair("in", expected, actual, stmt.line)) {
+              throw new LanguageError(`Expected ${formatRuntimeValue(actual, true)} to contain ${formatRuntimeValue(expected, true)}.`, stmt.line, "Evaluator", "assertion");
+            }
+          }
+          break;
+        }
+        case "RUN_TESTS": {
+          const filter = stmt.filterNode ? formatRuntimeValue(await evalExpr(stmt.filterNode, scope), false) : null;
+          await runRegisteredTests(filter);
+          break;
+        }
+        case "STORAGE_SAVE": {
+          const val = await evalExpr(stmt.valueNode, scope);
+          const key = formatRuntimeValue(await evalExpr(stmt.keyNode, scope), false);
+          if (!onStorageSave) throw new LanguageError("Browser storage is unavailable in this environment.", stmt.line, "Evaluator");
+          await onStorageSave(key, serializeForStorage(val));
+          break;
+        }
+        case "STORAGE_DELETE": {
+          const key = formatRuntimeValue(await evalExpr(stmt.keyNode, scope), false);
+          if (!onStorageDelete) throw new LanguageError("Browser storage is unavailable in this environment.", stmt.line, "Evaluator");
+          await onStorageDelete(key);
+          break;
+        }
+        case "STORAGE_CLEAR_ALL": {
+          if (!onStorageClearAll) throw new LanguageError("Browser storage is unavailable in this environment.", stmt.line, "Evaluator");
+          const allowed = await onStorageClearAll();
+          if (!allowed) emitOutput("Clear all saved cancelled.", stmt.line);
+          break;
+        }
+        case "WRITE_TEXT_FILE": {
+          const text = formatRuntimeValue(await evalExpr(stmt.valueNode, scope), false);
+          if (text.length > MAX_TEXT_FILE_BYTES) throw new LanguageError("File content exceeds the 5 MB limit.", stmt.line, "Evaluator");
+          const fn = formatRuntimeValue(await evalExpr(stmt.filenameNode, scope), false);
+          if (!onWriteTextFile) throw new LanguageError("File download is unavailable in this environment.", stmt.line, "Evaluator");
+          onWriteTextFile(fn, text);
+          break;
+        }
 
         case "ASSIGNMENT":
           writeVariable(scope, stmt.name, await evalExpr(stmt.valueNode, scope));
@@ -3969,6 +4245,15 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           break;
         }
       }
+      } finally {
+        if (profileDepth > 0) {
+          const endMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+          const prev = profileMap.get(stmt.line) ?? { hits: 0, timeMs: 0 };
+          prev.hits += 1;
+          prev.timeMs += Math.max(0, endMs - profStart);
+          profileMap.set(stmt.line, prev);
+        }
+      }
 
       if (pendingSignal) {
         if (pendingSignal.kind === "goto" && localLabels.has(pendingSignal.label)) {
@@ -3984,6 +4269,9 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
 
   try {
     await execBlock(statements, globalScopeObj, false);
+    if (options.runTestsOnly && registeredTests.length > 0 && testReports.length === 0) {
+      await runRegisteredTests(null);
+    }
     // Keep program running until all active timers finish or are cancelled
     while (activeTimerPromises.length > 0) {
       const batch = activeTimerPromises.splice(0, activeTimerPromises.length);
@@ -3994,11 +4282,17 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
     activeTimers.clear();
   }
 
+  const finalProfile = profileMap.size > 0 ? getProfileStats() : undefined;
+  if (finalProfile && onProfileReport) onProfileReport(finalProfile);
+
   return {
     variables: snapshotGlobals(),
     functions: snapshotFunctions(),
     output: outputLines,
     stepsUsed: stepCounter,
+    profileStats: finalProfile,
+    testReports: testReports.length > 0 ? testReports : undefined,
+    definedTests: registeredTests.map((t) => t.name),
   };
 }
 
@@ -4022,6 +4316,9 @@ export async function runProgramAsync(sourceCode: string, options: RunOptions = 
       statementCount: statements.length,
       elapsedMs: elapsed(),
       stepsUsed: result.stepsUsed,
+      profileStats: result.profileStats,
+      testReports: result.testReports,
+      definedTests: result.definedTests,
     };
   } catch (err) {
     if (err instanceof StoppedError) {

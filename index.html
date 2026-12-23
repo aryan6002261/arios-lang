@@ -29,7 +29,10 @@
           Examples:
         </label>
         <select id="example-select" class="form-select form-select-sm example-select">
-          <optgroup label="Working Examples (Arios v15)">
+          <optgroup label="Working Examples (Arios v16)">
+            <option value="unitTestDemo">Unit-Test Demo (setup, assert, expect)</option>
+            <option value="todoStorageDemo">Saved To-Do List (browser storage)</option>
+            <option value="v16ToolsDemo">v16 Profiler &amp; Module Export</option>
             <option value="graphShortestPathDemo">Graph Shortest-Path &amp; MST Demo (v15)</option>
             <option value="bracketCheckerDemo">Stack-Based Bracket Checker (v15)</option>
             <option value="v15MathDemo">v15 BigInt Math, Stats &amp; Matrices</option>
@@ -140,6 +143,10 @@
             <option value="errMissingDo">Fail: missing 'do' in loop</option>
             <option value="errMissingThen">Fail: missing 'then' in if</option>
             <option value="errAssignInCond">Fail: '=' instead of '=='</option>
+            <option value="errTestNeedsUse">Fail: 'test' needs use test</option>
+            <option value="errStorageNeedsUse">Fail: 'save' needs use storage</option>
+            <option value="errMissingSaved">Fail: loading missing saved key</option>
+            <option value="errAssertFail">Fail: failing assert statement</option>
             <option value="errMathNeedsUse">Fail: 'sin of' needs use math</option>
             <option value="errTextNeedsUse">Fail: 'parse json' needs use text</option>
             <option value="errDsaNeedsUse">Fail: 'new stack' needs use dsa</option>
@@ -206,7 +213,9 @@
               <button id="open-btn" type="button" class="btn btn-outline-secondary btn-sm px-2">Open</button>
               <input id="open-file-input" type="file" accept=".ars,text/plain" class="d-none" />
               <button id="download-btn" type="button" class="btn btn-outline-primary btn-sm px-2">Download</button>
+              <button id="format-btn" type="button" class="btn btn-outline-secondary btn-sm px-2" title="Format code (Ctrl+Shift+F)">Format</button>
               <button id="run-btn" type="button" class="btn btn-primary btn-sm px-3">Run</button>
+              <button id="profile-btn" type="button" class="btn btn-outline-warning btn-sm px-2">Profile</button>
               <button id="step-btn" type="button" class="btn btn-outline-success btn-sm px-3">Step</button>
               <button id="stop-btn" type="button" class="btn btn-danger btn-sm px-3" disabled>Stop</button>
               <button id="clear-btn" type="button" class="btn btn-outline-secondary btn-sm px-3">Clear</button>
@@ -219,6 +228,7 @@
             <div>
               <strong>Step Mode</strong> &mdash; paused before <span id="step-line-label"
                 class="badge text-bg-primary">Line 1</span>
+              <span id="step-stack-label" class="ms-2 text-body-secondary"></span>
             </div>
             <div class="d-flex gap-2">
               <button id="step-next-btn" type="button" class="btn btn-success btn-sm py-0 px-2">Next Step</button>
@@ -276,6 +286,31 @@
             <p class="text-body-secondary small mb-0">Click <strong>Run</strong> or <strong>Step</strong> to execute
               your Arios code.</p>
           </div>
+        </div>
+      </section>
+
+      <!-- Tests & Profiler Panel (v16) -->
+      <section class="card shadow-sm" id="sec-tests">
+        <div class="card-header bg-white py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
+          <span class="fw-semibold">Tests &amp; Profiler</span>
+          <div class="d-flex gap-2">
+            <button id="run-tests-btn" type="button" class="btn btn-outline-success btn-sm py-0 px-2">Run Tests</button>
+          </div>
+        </div>
+        <div class="card-body small">
+          <div id="tests-panel-body" class="text-body-secondary mb-2">Write <code>test "name" do { ... }</code> with <code>use test</code>, then click <strong>Run Tests</strong>.</div>
+          <div id="profile-panel-body" class="d-none mt-2"></div>
+        </div>
+      </section>
+
+      <!-- Saved Data Viewer (v16) -->
+      <section class="card shadow-sm" id="sec-saved">
+        <div class="card-header bg-white py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
+          <span class="fw-semibold">Saved Data (Browser Storage)</span>
+          <button id="refresh-saved-btn" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2">Refresh</button>
+        </div>
+        <div class="card-body small" id="saved-data-body">
+          <span class="text-body-secondary">No saved items yet. Use <code>use storage</code> and <code>save [x] as "name"</code>.</span>
         </div>
       </section>
 
@@ -466,7 +501,7 @@
                     <strong>Download image</strong> export. Added 2 tutorial lessons (38 total).</td>
                 </tr>
                 <tr>
-                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v15</span></td>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v15</span></td>
                   <td class="pe-3"><strong>Phase 3 — Math, Text &amp; Data Structures:</strong> optional keyword
                     groups <code>math</code>, <code>text</code>, and <code>dsa</code>. Exact <strong>BigInt</strong>
                     integer math (10,000-digit limit; exact <code>factorial of 30</code>), trig/inverse trig
@@ -484,6 +519,21 @@
                     <strong>Practice Mode</strong> guard, <code>cached</code> memoization + <code>clear cache</code>,
                     <strong>Steps used &amp; Time taken</strong> footer under Output, and 3 new tutorial lessons (41
                     total) including <em>Which structure should I use?</em>.</td>
+                </tr>
+                <tr>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v16</span></td>
+                  <td class="pe-3"><strong>Phase 4 — Testing, Storage &amp; Tools:</strong> optional keyword groups
+                    <code>test</code> and <code>storage</code>. Unit tests (<code>test</code>, <code>setup</code>,
+                    <code>assert</code>, <code>expect</code>, <code>run tests [named]</code>) plus a <strong>Tests
+                    panel</strong>. Host-side browser storage (<code>save/load/saved exists/delete saved/list saved/clear
+                    all saved</code>) and 5 MB-capped file I/O (<code>read text file</code>, <code>read lines of
+                    file</code>, <code>write ... to file</code>) plus a <strong>Saved Data viewer</strong>. Clickable
+                    line-number <strong>breakpoints</strong> + <code>breakpoint</code> keyword + call stack in Step
+                    mode, <code>profile { ... }</code> + <strong>Profile</strong> button, safe <strong>Format</strong>
+                    button (<code>Ctrl+Shift+F</code>), <code>export</code> / <code>import &lt;lib&gt; only
+                    [...]</code> with clash errors, <code>libraries/index.json</code>, 3 starter libraries
+                    (<code>textHelper</code>, <code>listHelper</code>, <code>numberHelper</code>), and 2 new tutorial
+                    lessons (43 total).</td>
                 </tr>
               </tbody>
             </table>
@@ -713,11 +763,11 @@
       <section class="card shadow-sm" id="sec-libraries">
         <div class="card-header bg-white py-2 fw-semibold">4. Libraries</div>
         <div class="card-body small">
-          <p class="mb-1">Load local libraries with <code>import &lt;name&gt;</code> (from the libraries folder) or
-            remote <code>.ars</code> files with <code>import &lt;https://...&gt;</code> (asks for confirmation first).
-          </p>
-          <div class="text-body-secondary">Includes starter file <code>template.ars</code> in the libraries folder.
-          </div>
+          <p class="mb-2">Load local libraries with <code>import &lt;name&gt;</code> (or selectively with
+            <code>import &lt;name&gt; only [a, b]</code>) from the libraries folder, or remote <code>.ars</code> files
+            with <code>import &lt;https://...&gt;</code> (asks for confirmation first). Files without
+            <code>export</code> share nothing.</p>
+          <div id="libraries-list" class="text-body-secondary">Loading library index...</div>
         </div>
       </section>
 

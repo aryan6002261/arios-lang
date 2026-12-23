@@ -518,4 +518,31 @@ uf = new groups of 4
 join 1 and 2 in [uf]
 print(1 and 2 same group in [uf], group count of [uf])`,
   },
+  {
+    id: "testing-assertions",
+    title: "Unit Tests & Assertions (v16)",
+    explanation:
+      "Turn on 'use test' to define tests with test \"name\" do { ... } and optional setup { ... }. Use assert and expect (... to equal, to fail, to be close to ... within, to contain). Tests skip during a normal Run until you run them with 'run tests' or the Tests panel.",
+    code: `use test
+addNums(a, b) = a + b
+test "adds up" do {
+    expect [addNums(2, 3)] to equal 5
+    expect [10 / 0] to fail with "zero"
+    assert addNums(1, 1) == 2
+}
+run tests`,
+  },
+  {
+    id: "storage-tools",
+    title: "Storage, Profiler & Libraries (v16)",
+    explanation:
+      "Turn on 'use storage' to save/load values in the browser and view them in Saved Data. Click any line number to set a breakpoint, click Format (or Ctrl+Shift+F) to tidy code, wrap code in profile { ... } to see hit counts and timings, and share only chosen names with export / import <lib> only [a, b].",
+    code: `use storage
+save [[10, 20, 30]] as "nums"
+put Loaded: [load "nums"]
+profile {
+    acc = sum of [load "nums"]
+}
+put Total: [acc]`,
+  },
 ];

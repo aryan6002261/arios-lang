@@ -42,6 +42,13 @@
 .line-num {
   display: block;
   padding-right: 2px;
+  cursor: pointer;
+}
+
+.line-num.is-breakpoint::before {
+  content: "● ";
+  color: #ef4444;
+  font-size: 0.72em;
 }
 
 .line-num.is-error {

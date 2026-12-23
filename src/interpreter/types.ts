@@ -219,6 +219,22 @@ export interface StepInfo {
   line: number;
   variables: VariableSnapshot[];
   functions: FunctionSnapshot[];
+  callStack?: string[];
+}
+
+export interface ProfileLineStat {
+  line: number;
+  hits: number;
+  timeMs: number;
+}
+
+export interface TestCaseReport {
+  name: string;
+  ok: boolean;
+  line?: number;
+  expected?: string;
+  actual?: string;
+  message?: string;
 }
 
 export interface InputRequest {
@@ -245,6 +261,18 @@ export interface RunOptions {
   onLoadCsvUrl?: ((url: string) => Promise<string>) | null;
   onSaveCsv?: ((filename: string, csvText: string) => void) | null;
   onShowChart?: ((payload: ChartPayload) => void) | null;
+  breakpoints?: number[];
+  enableProfiling?: boolean;
+  runTestsOnly?: boolean;
+  onStorageSave?: ((key: string, jsonValue: string) => Promise<void> | void) | null;
+  onStorageLoad?: ((key: string) => Promise<string | null> | string | null) | null;
+  onStorageDelete?: ((key: string) => Promise<void> | void) | null;
+  onStorageList?: (() => Promise<string[]> | string[]) | null;
+  onStorageClearAll?: (() => Promise<boolean> | boolean) | null;
+  onPickTextFile?: (() => Promise<string>) | null;
+  onWriteTextFile?: ((filename: string, content: string) => void) | null;
+  onProfileReport?: ((stats: ProfileLineStat[]) => void) | null;
+  onTestReport?: ((reports: TestCaseReport[]) => void) | null;
   shouldStop?: () => boolean;
   yieldToUI?: boolean;
   practiceMode?: boolean;
@@ -255,6 +283,9 @@ export interface EvaluateResult {
   functions: FunctionSnapshot[];
   output: string[];
   stepsUsed?: number;
+  profileStats?: ProfileLineStat[];
+  testReports?: TestCaseReport[];
+  definedTests?: string[];
 }
 
 export interface RunResult {
@@ -267,6 +298,9 @@ export interface RunResult {
   statementCount: number;
   elapsedMs?: number;
   stepsUsed?: number;
+  profileStats?: ProfileLineStat[];
+  testReports?: TestCaseReport[];
+  definedTests?: string[];
 }
 
 export type CompiledPutPart =
@@ -510,6 +544,12 @@ export type ExprNode =
   | { type: "ALGO_SEQ_PAIR"; op: "lcs" | "editDistance"; a: ExprNode; b: ExprNode; line: number }
   | { type: "ALGO_LIST"; op: "lis" | "prefixSums" | "maxSubarray"; target: ExprNode; line: number }
   | { type: "ALGO_COIN_WAYS"; targetNode: ExprNode; coinsNode: ExprNode; line: number }
+  // Phase 4 (v16): Storage & Files expressions
+  | { type: "STORAGE_LOAD"; keyNode: ExprNode; line: number }
+  | { type: "STORAGE_EXISTS"; keyNode: ExprNode; line: number }
+  | { type: "STORAGE_LIST"; line: number }
+  | { type: "READ_TEXT_FILE"; line: number }
+  | { type: "READ_LINES_FILE"; line: number }
   | { type: "CALL"; name: string; callee?: ExprNode; args: ExprNode[]; callArgs?: CallArg[]; line: number };
 
 export type MutationTargetNode = Extract<ExprNode, { type: "VAR_REF" | "INDEX" }>;
@@ -575,7 +615,20 @@ export type StmtNode =
   | { type: "AFTER_DO"; secondsNode: ExprNode; body: StmtNode[]; line: number }
   | { type: "EVERY_DO"; secondsNode: ExprNode; body: StmtNode[]; untilNode: ExprNode | null; line: number }
   | { type: "CANCEL_TIMER"; timerNode: ExprNode; line: number }
-  | { type: "IMPORT"; target: string; line: number }
+  | { type: "IMPORT"; target: string; onlyNames?: string[]; line: number }
+  | { type: "EXPORT_DECL"; names: string[]; line: number }
+  // Phase 4 (v16): Testing, Storage & Tools statements
+  | { type: "TEST_DEF"; name: string; body: StmtNode[]; line: number }
+  | { type: "SETUP_BLOCK"; body: StmtNode[]; line: number }
+  | { type: "ASSERT_STMT"; condition: ExprNode; messageNode?: ExprNode | null; line: number }
+  | { type: "EXPECT_STMT"; mode: "equal" | "fail" | "close" | "contain"; actualNode: ExprNode; expectedNode?: ExprNode | null; withinNode?: ExprNode | null; line: number }
+  | { type: "RUN_TESTS"; filterNode?: ExprNode | null; line: number }
+  | { type: "STORAGE_SAVE"; valueNode: ExprNode; keyNode: ExprNode; line: number }
+  | { type: "STORAGE_DELETE"; keyNode: ExprNode; line: number }
+  | { type: "STORAGE_CLEAR_ALL"; line: number }
+  | { type: "WRITE_TEXT_FILE"; valueNode: ExprNode; filenameNode: ExprNode; line: number }
+  | { type: "BREAKPOINT"; line: number }
+  | { type: "PROFILE_BLOCK"; body: StmtNode[]; line: number }
   | { type: "ASSIGNMENT"; name: string; valueNode: ExprNode; line: number }
   | { type: "MULTI_ASSIGN"; targets: string[]; valueNodes: ExprNode[]; line: number }
   | { type: "COMPOUND_ASSIGN"; name: string; op: string; rawOp: string; valueNode: ExprNode; line: number }

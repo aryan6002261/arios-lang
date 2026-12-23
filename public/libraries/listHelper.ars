@@ -1,0 +1,6 @@
+<-- listHelper.ars — Starter list utility library -->
+export secondItem, totalItems, isLong
+
+secondItem(items) = items[2]
+totalItems(items) = length of [items]
+isLong(items) = (length of [items]) > 5

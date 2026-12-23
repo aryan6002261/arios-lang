@@ -1,0 +1,9 @@
+<-- textHelper.ars — Starter text utility library -->
+export shout, whisper, repeatWord
+
+shout(msg) = uppercase of [msg]
+whisper(msg) = lowercase of [msg]
+repeatWord(word, timesCount) = {
+    if timesCount <= 0 then return ""
+    return word * timesCount
+}

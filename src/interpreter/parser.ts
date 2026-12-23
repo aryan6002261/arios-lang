@@ -1050,7 +1050,7 @@ function createExpressionParser(
   }
 
   // Parses all keyword expressions (strictly applying the bracket rule!)
-  function requireGroup(group: "data" | "charts" | "math" | "text" | "dsa", phrase: string, line: number): void {
+  function requireGroup(group: "data" | "charts" | "math" | "text" | "dsa" | "test" | "storage", phrase: string, line: number): void {
     if (!getActiveGroups().has(group)) {
       throw new LanguageError(`'${phrase}' needs: use ${group}`, line, "Parser");
     }
@@ -1058,6 +1058,35 @@ function createExpressionParser(
 
   function tryParseKeywordExpression(word: string, line: number): ExprNode | null {
     const next1 = peek(1);
+
+    // Phase 4 (v16): Storage & File expressions (group: storage)
+    if (word === "saved" && isPhraseStartToken(next1)) {
+      requireGroup("storage", "saved ... exists", line);
+      advance();
+      const keyNode = withStopWords(["exists"], () => parsePhraseOperand(line));
+      expectIdent("exists", "Expected 'exists' in 'saved \"name\" exists'.", line);
+      return { type: "STORAGE_EXISTS", keyNode, line };
+    }
+    if (word === "load" && next1 && !isIdent(next1, "sample") && !isIdent(next1, "csv") && (next1.type === "STRING" || (next1.type === "LBRACKET" && next1.spaceBefore))) {
+      requireGroup("storage", "load \"name\"", line);
+      advance();
+      return { type: "STORAGE_LOAD", keyNode: parsePhraseOperand(line), line };
+    }
+    if (word === "list" && isIdent(next1, "saved")) {
+      requireGroup("storage", "list saved", line);
+      advance(); advance();
+      return { type: "STORAGE_LIST", line };
+    }
+    if (word === "read" && isIdent(next1, "text") && isIdent(peek(2), "file")) {
+      requireGroup("storage", "read text file", line);
+      advance(); advance(); advance();
+      return { type: "READ_TEXT_FILE", line };
+    }
+    if (word === "read" && isIdent(next1, "lines") && isIdent(peek(2), "of") && isIdent(peek(3), "file")) {
+      requireGroup("storage", "read lines of file", line);
+      advance(); advance(); advance(); advance();
+      return { type: "READ_LINES_FILE", line };
+    }
 
     // Phase 3 (v15): Math expressions (group: math)
     if (word === "e" && getActiveGroups().has("math") && (!next1 || next1.type !== "EQUALS")) {
@@ -3374,14 +3403,43 @@ export function parse(tokens: Token[]): StmtNode[] {
 
     if (first.type === "IMPORT_STMT") {
       const tok = advance();
+      let onlyNames: string[] | undefined;
+      if (isIdent(peek(), "only")) {
+        advance();
+        if (!peek() || peek()!.type !== "LBRACKET") {
+          throw new LanguageError("Expected '[name1, name2]' after 'only'. Example: import <lib> only [a, b]", lineNumber, "Parser");
+        }
+        advance();
+        onlyNames = [];
+        while (peek() && peek()!.type !== "RBRACKET") {
+          const idTok = peek();
+          if (!idTok || idTok.type !== "IDENTIFIER") {
+            throw new LanguageError(`Expected exported name inside 'only [...]' (got ${tokenLabel(idTok)}).`, lineNumber, "Parser");
+          }
+          onlyNames.push(String(advance().value));
+          if (peek()?.type === "COMMA") { advance(); continue; }
+          break;
+        }
+        if (!peek() || peek()!.type !== "RBRACKET") {
+          throw new LanguageError("Missing closing ']' in 'import <lib> only [...]'.", lineNumber, "Parser");
+        }
+        advance();
+      }
       expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail);
-      return { type: "IMPORT", target: tok.target ?? String(tok.value), line: lineNumber };
+      return { type: "IMPORT", target: tok.target ?? String(tok.value), onlyNames, line: lineNumber };
     }
     if (first.type === "IMPORT") {
       throw new LanguageError("Use angle brackets for imports: import <name> or import <https://example.com/lib.ars>", lineNumber, "Parser");
     }
 
     if (first.type === "DELETE") {
+      if (isIdent(peek(1), "saved")) {
+        if (!activeGroups.has("storage")) throw new LanguageError("'delete saved' needs: use storage", lineNumber, "Parser");
+        advance(); advance();
+        const keyNode = parsePhraseOperand(lineNumber);
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "STORAGE_DELETE", keyNode, line: lineNumber };
+      }
       advance();
       const names: string[] = [];
       while (true) {
@@ -3589,6 +3647,12 @@ export function parse(tokens: Token[]): StmtNode[] {
       nextTok1.type === "COMMA" ||
       (nextTok1.type === "LBRACKET" && !nextTok1.spaceBefore) ||
       isEndOfStatement(nextTok1);
+
+    if (firstWord === "breakpoint" && (!peek(1) || isEndOfStatement(peek(1)))) {
+      advance();
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "BREAKPOINT", line: lineNumber };
+    }
 
     // If a reserved keyword is used as a variable target (e.g. `count = 5`), reject it clearly!
     if (isVarLike && RESERVED_KEYWORDS.has(firstWord)) {
@@ -3920,16 +3984,130 @@ export function parse(tokens: Token[]): StmtNode[] {
       expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
       return { type: "SHOW_CHART", kind: chartKind, target, target2, binsNode, titleNode, xLabelNode, yLabelNode, colorNode, line: lineNumber };
     }
-    if (!isVarLike && firstWord === "save") {
-      if (!activeGroups.has("data")) {
-        throw new LanguageError("'save ... as csv' needs: use data", lineNumber, "Parser");
-      }
+    if (!isVarLike && firstWord === "export") {
       advance();
-      const target = withStopWords(["as"], () => parsePhraseOperand(lineNumber));
-      expectIdent("as", "Expected 'as csv' in 'save [t] as csv'.", lineNumber);
-      expectIdent("csv", "Expected 'csv' in 'save [t] as csv'.", lineNumber);
+      const names: string[] = [];
+      while (true) {
+        const idTok = peek();
+        if (!idTok || idTok.type !== "IDENTIFIER") {
+          throw new LanguageError("Expected a name after 'export'. Example: export doubleIt, tripleIt", lineNumber, "Parser");
+        }
+        names.push(String(advance().value));
+        if (peek()?.type === "COMMA") { advance(); continue; }
+        break;
+      }
       expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
-      return { type: "SAVE_AS_CSV", target, line: lineNumber };
+      return { type: "EXPORT_DECL", names, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "profile") {
+      advance();
+      const bRes = parseBranchBody("'profile' block", insideFunction, stopOnElse, insideLoop, stopOnFail, stopOnWhen);
+      return { type: "PROFILE_BLOCK", body: bRes.body, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "test") {
+      if (!activeGroups.has("test")) throw new LanguageError("'test' needs: use test", lineNumber, "Parser");
+      advance();
+      const nTok = peek();
+      if (!nTok || nTok.type !== "STRING") throw new LanguageError("Expected a quoted test name. Example: test \"adds up\" do { ... }", lineNumber, "Parser");
+      const name = String(advance().value);
+      if (!peek() || peek()!.type !== "DO") throw new LanguageError("Missing 'do' in 'test \"name\" do ...'.", lineNumber, "Parser");
+      advance();
+      const bRes = parseBranchBody(`test "${name}"`, true, false, false, false, false);
+      return { type: "TEST_DEF", name, body: bRes.body, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "setup") {
+      if (!activeGroups.has("test")) throw new LanguageError("'setup' needs: use test", lineNumber, "Parser");
+      advance();
+      const bRes = parseBranchBody("'setup' block", insideFunction, false, false, false, false);
+      return { type: "SETUP_BLOCK", body: bRes.body, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "assert") {
+      if (!activeGroups.has("test")) throw new LanguageError("'assert' needs: use test", lineNumber, "Parser");
+      advance();
+      const condition = withStopWords(["message"], () => parseExpression(lineNumber));
+      let messageNode: ExprNode | null = null;
+      if (isIdent(peek(), "message")) {
+        advance();
+        messageNode = parsePhraseOperand(lineNumber);
+      }
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "ASSERT_STMT", condition, messageNode, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "expect") {
+      if (!activeGroups.has("test")) throw new LanguageError("'expect' needs: use test", lineNumber, "Parser");
+      advance();
+      const actualNode = withStopWords(["to"], () => parsePhraseOperand(lineNumber));
+      expectIdent("to", "Expected 'to' in 'expect [x] to equal ...'.", lineNumber);
+      if (isIdent(peek(), "equal")) {
+        advance();
+        const expectedNode = parsePhraseOperand(lineNumber);
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "EXPECT_STMT", mode: "equal", actualNode, expectedNode, line: lineNumber };
+      }
+      if (peek()?.type === "FAIL") {
+        advance();
+        let expectedNode: ExprNode | null = null;
+        if (isIdent(peek(), "with")) { advance(); expectedNode = parsePhraseOperand(lineNumber); }
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "EXPECT_STMT", mode: "fail", actualNode, expectedNode, line: lineNumber };
+      }
+      if (isIdent(peek(), "be") && isIdent(peek(1), "close") && isIdent(peek(2), "to")) {
+        advance(); advance(); advance();
+        const expectedNode = withStopWords(["within"], () => parsePhraseOperand(lineNumber));
+        expectIdent("within", "Expected 'within' in 'expect [x] to be close to 3.14 within 0.01'.", lineNumber);
+        const withinNode = parsePhraseOperand(lineNumber);
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "EXPECT_STMT", mode: "close", actualNode, expectedNode, withinNode, line: lineNumber };
+      }
+      if (isIdent(peek(), "contain")) {
+        advance();
+        const expectedNode = parsePhraseOperand(lineNumber);
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "EXPECT_STMT", mode: "contain", actualNode, expectedNode, line: lineNumber };
+      }
+      throw new LanguageError("Expected 'equal', 'fail', 'be close to', or 'contain' after 'expect [...] to'.", lineNumber, "Parser");
+    }
+    if (!isVarLike && firstWord === "run" && isIdent(peek(1), "tests")) {
+      if (!activeGroups.has("test")) throw new LanguageError("'run tests' needs: use test", lineNumber, "Parser");
+      advance(); advance();
+      let filterNode: ExprNode | null = null;
+      if (isIdent(peek(), "named")) {
+        advance();
+        filterNode = parsePhraseOperand(lineNumber);
+      }
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "RUN_TESTS", filterNode, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "write") {
+      if (!activeGroups.has("storage")) throw new LanguageError("'write ... to file' needs: use storage", lineNumber, "Parser");
+      advance();
+      const valueNode = withStopWords(["to"], () => parsePhraseOperand(lineNumber));
+      expectIdent("to", "Expected 'to file' in 'write [t] to file \"notes.txt\"'.", lineNumber);
+      expectIdent("file", "Expected 'file' in 'write [t] to file \"notes.txt\"'.", lineNumber);
+      const filenameNode = parsePhraseOperand(lineNumber);
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "WRITE_TEXT_FILE", valueNode, filenameNode, line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "clear" && isIdent(peek(1), "all") && isIdent(peek(2), "saved")) {
+      if (!activeGroups.has("storage")) throw new LanguageError("'clear all saved' needs: use storage", lineNumber, "Parser");
+      advance(); advance(); advance();
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "STORAGE_CLEAR_ALL", line: lineNumber };
+    }
+    if (!isVarLike && firstWord === "save") {
+      advance();
+      const valueNode = withStopWords(["as"], () => parsePhraseOperand(lineNumber));
+      expectIdent("as", "Expected 'as' in 'save [t] as csv' or 'save [x] as \"name\"'.", lineNumber);
+      if (isIdent(peek(), "csv")) {
+        if (!activeGroups.has("data")) throw new LanguageError("'save ... as csv' needs: use data", lineNumber, "Parser");
+        advance();
+        expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+        return { type: "SAVE_AS_CSV", target: valueNode, line: lineNumber };
+      }
+      if (!activeGroups.has("storage")) throw new LanguageError("'save [x] as \"name\"' needs: use storage", lineNumber, "Parser");
+      const keyNode = parsePhraseOperand(lineNumber);
+      expectEndOfStatement(lineNumber, stopOnRBrace, stopOnElse, stopOnFail, stopOnWhen);
+      return { type: "STORAGE_SAVE", valueNode, keyNode, line: lineNumber };
     }
     if (!isVarLike && firstWord === "rename" && isIdent(peek(1), "column")) {
       if (!activeGroups.has("data")) {

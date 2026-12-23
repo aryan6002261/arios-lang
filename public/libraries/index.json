@@ -1,0 +1,22 @@
+[
+  {
+    "name": "textHelper",
+    "file": "textHelper.ars",
+    "description": "Small text utilities: shout(msg), whisper(msg), and repeatWord(word, count)."
+  },
+  {
+    "name": "listHelper",
+    "file": "listHelper.ars",
+    "description": "Small list utilities: secondItem(items), totalItems(items), and isLong(items)."
+  },
+  {
+    "name": "numberHelper",
+    "file": "numberHelper.ars",
+    "description": "Small math utilities: doubleIt(x), tripleIt(x), and clampVal(x, lo, hi)."
+  },
+  {
+    "name": "template",
+    "file": "template.ars",
+    "description": "Starter template library showing how to write a reusable .ars file."
+  }
+]

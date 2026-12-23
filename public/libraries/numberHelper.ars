@@ -1,0 +1,10 @@
+<-- numberHelper.ars — Starter number utility library -->
+export doubleIt, tripleIt, clampVal
+
+doubleIt(x) = x * 2
+tripleIt(x) = x * 3
+clampVal(x, lo, hi) = {
+    if x < lo then return lo
+    if x > hi then return hi
+    return x
+}
