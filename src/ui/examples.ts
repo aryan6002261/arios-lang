@@ -1,4 +1,174 @@
 export const EXAMPLES: Record<string, string> = {
+  bankAccountDemo: `<-- Bank Account with hidden balance and validation -->
+class BankAccount {
+    has owner
+    hidden has balance = 0
+    when created(owner, start = 0) {
+        my owner = owner
+        my balance = start
+    }
+    deposit(amount) = {
+        if amount <= 0 then raise "Deposit must be positive"
+        my balance += amount
+    }
+    withdraw(amount) = {
+        if amount > my balance then raise "Insufficient funds"
+        my balance -= amount
+    }
+    checkBalance() = my balance
+    when printed() = "Account(" + my owner + ": $" + (my balance as text) + ")"
+}
+acct = new BankAccount("Asha", 100)
+ask [acct] to deposit(50)
+ask [acct] to withdraw(30)
+put [acct]
+put Balance: [ask [acct] for checkBalance()]`,
+
+  shapesAbstractDemo: `<-- Abstract Shape with must have area() and sort by area -->
+class Shape {
+    must have area()
+    when compared to(other) = ask [my] for area() - ask [other] for area()
+}
+class Circle is a Shape {
+    has radius
+    when created(r) { my radius = r }
+    area() = pi * my radius * my radius
+    when printed() = "Circle(r=" + (my radius as text) + ")"
+}
+class Rectangle is a Shape {
+    has w, h
+    when created(w, h) {
+        my w = w
+        my h = h
+    }
+    area() = my w * my h
+    when printed() = "Rect(" + (my w as text) + "x" + (my h as text) + ")"
+}
+shapes = [new Circle(3), new Rectangle(2, 4), new Rectangle(5, 5)]
+sort [shapes]
+for each s in [shapes] do put [s] -> area [round [ask [s] for area()] to 2 places]`,
+
+  animalsTraitsDemo: `<-- Inheritance, traits, conflict override, and 'can' check -->
+trait Swim {
+    travel() = put [my name] swims
+}
+trait Fly {
+    travel() = put [my name] flies
+}
+class Bird {
+    has name
+    when created(name) { my name = name }
+}
+class Duck is a Bird and can Swim and Fly {
+    when created(name) { parent created(name) }
+    travel() = {
+        Swim travel()
+        Fly travel()
+    }
+}
+d = new Duck("Donald")
+ask [d] to travel
+put Is Bird: [d is a Bird]
+put Can Swim: [d can Swim]`,
+
+  vector2dDemo: `<-- 2D Vector with +, -, ==, and custom printing hooks -->
+class Vector {
+    has x, y
+    when created(x, y) {
+        my x = x
+        my y = y
+    }
+    when added to(other) = new Vector(my x + other.x, my y + other.y)
+    when subtracted by(other) = new Vector(my x - other.x, my y - other.y)
+    when equals(other) = my x == other.x and my y == other.y
+    when printed() = "(" + (my x as text) + ", " + (my y as text) + ")"
+}
+a = new Vector(2, 3)
+b = new Vector(4, 1)
+put a + b = [a + b]
+put b - a = [b - a]
+put same? [(new Vector(6, 4)) == (a + b)]`,
+
+  safeStackDemo: `<-- SafeStack extending built-in stack (use dsa) -->
+use dsa
+class SafeStack is a stack {
+    has limit = 3
+    pushSafe(entry) = {
+        if length of [my] >= my limit then raise "Stack is full"
+        parent push(entry)
+    }
+    popSafe() = {
+        if empty [my] then raise "Stack is empty"
+        return parent pop()
+    }
+}
+st = new SafeStack(2)
+ask [st] to pushSafe("A")
+ask [st] to pushSafe("B")
+put Size: [length of [st]]
+put Popped: [ask [st] for popSafe()]`,
+
+  sharedCounterDemo: `<-- Shared class fields and shared methods -->
+class Ticket {
+    shared issued = 0
+    has id
+    when created() {
+        Ticket.issued += 1
+        my id = Ticket.issued
+    }
+    shared reset() = {
+        Ticket.issued = 0
+    }
+}
+t1 = new Ticket()
+t2 = new Ticket()
+put Total tickets: [issued of Ticket]
+put Ticket 2 id: [id of [t2]]
+ask Ticket to reset
+put After reset: [Ticket.issued]`,
+
+  inventoryTableDemo: `<-- List of objects converted to Table and JSON -->
+use data, text
+class Item {
+    has title, qty, price
+    when created(title, qty, price) {
+        my title = title
+        my qty = qty
+        my price = price
+    }
+}
+stock = [new Item("Pen", 12, 1.5), new Item("Book", 5, 8.0), new Item("Pad", 9, 3.0)]
+tbl = table from [stock]
+show [tbl] as table
+put JSON: [stock[1] as json]`,
+
+  bankAccountTestsDemo: `<-- Unit test suite for OOP BankAccount -->
+use test
+class BankAccount {
+    has owner
+    hidden has balance = 0
+    when created(owner, start = 0) {
+        my owner = owner
+        my balance = start
+    }
+    deposit(n) = my balance += n
+    getBalance() = my balance
+}
+setup {
+    acct = new BankAccount("Sam", 50)
+}
+test "deposits increase balance" do {
+    ask [acct] to deposit(25)
+    expect [acct.getBalance()] to equal 75
+}
+test "type check passes" do {
+    expect [acct] to be a BankAccount
+}
+test "hidden balance cannot be read outside" do {
+    expect [acct.balance] to fail with "hidden"
+}
+run tests`,
+
   bouncingBallDemo: `use graphics
 new canvas 360 by 200
 ballX = 40
@@ -1040,6 +1210,54 @@ amount = share(100, 0)`,
   errRecursion: `<-- Fail: infinite recursion -->
 forever(n) = forever(n + 1)
 boom = forever(1)`,
+
+  errOopHidden: `<-- Fail: reading a hidden field outside its class -->
+class Vault {
+    hidden has pin = 1234
+}
+v = new Vault()
+put [v.pin]`,
+
+  errOopAbstractNew: `<-- Fail: creating an instance of an abstract class -->
+class Shape {
+    must have area()
+}
+s = new Shape()`,
+
+  errOopMissingMustHave: `<-- Fail: concrete child missing required method -->
+class Shape {
+    must have area()
+}
+class BadSquare is a Shape {
+    has side = 2
+}`,
+
+  errOopBadInherit: `<-- Fail: cannot extend built-in list type -->
+class MyList is a list {
+    has label = "x"
+}`,
+
+  errOopTraitConflict: `<-- Fail: trait conflict without overriding method -->
+trait A {
+    ping() = put A
+}
+trait B {
+    ping() = put B
+}
+class Both can A and B {}`,
+
+  errOopUnknownField: `<-- Fail: unknown field typo with did-you-mean hint -->
+class Dog {
+    has name = "Rex"
+}
+d = new Dog()
+put [d.nme]`,
+
+  errOopMyOutside: `<-- Fail: using 'my' outside a class method -->
+put [my name]`,
+
+  errOopClassKeyword: `<-- Fail: 'class' is a reserved core keyword in v19 -->
+class = 10`,
 
   errUndefined: `<-- Fail: unknown variable -->
 score = 95

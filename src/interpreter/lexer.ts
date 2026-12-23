@@ -318,6 +318,20 @@ export function tokenize(sourceCode: string): Token[] {
     }
 
     if (Object.prototype.hasOwnProperty.call(SINGLE_CHAR_TOKENS, ch)) {
+      if (ch === ".") {
+        const prev = tokens[tokens.length - 1];
+        const canFollow =
+          !hadSpace &&
+          prev &&
+          (prev.type === "IDENTIFIER" || prev.type === "RPAREN" || prev.type === "RBRACKET");
+        if (!canFollow) {
+          throw new LanguageError(
+            "Unexpected '.': dots are only allowed directly after a name, ')', or ']' for object/class access.",
+            lineNumber,
+            "Lexer",
+          );
+        }
+      }
       tokens.push({ type: SINGLE_CHAR_TOKENS[ch], value: ch, line: lineNumber, spaceBefore: hadSpace });
       i++;
       continue;
@@ -456,6 +470,10 @@ export function tokenize(sourceCode: string): Token[] {
       } else if (ALL_KEYWORD_WORDS.has(word)) {
         // Emit as IDENTIFIER so the parser recognizes keyword phrases;
         // validateCamelCase rejects reserved keywords in any name position.
+        tokens.push({ type: "IDENTIFIER", value: word, line: lineNumber, spaceBefore: hadSpace });
+      } else if (/^[A-Z][a-zA-Z0-9]*$/.test(word)) {
+        // Capitalized identifiers are valid for class and trait names (v19).
+        // Variable, function, method, and parameter positions still enforce camelCase in the parser.
         tokens.push({ type: "IDENTIFIER", value: word, line: lineNumber, spaceBefore: hadSpace });
       } else {
         validateCamelCase(word, lineNumber);

@@ -65,6 +65,19 @@ export function validateCamelCase(
   }
 }
 
+export function validateTypeName(name: string, lineNumber: number, kind = "class name"): void {
+  if (isWordReserved(name)) {
+    throw new LanguageError(`'${name}' is a keyword and can't be used as a ${kind}.`, lineNumber, "Lexer");
+  }
+  if (!/^[A-Z][a-zA-Z0-9]*$/.test(name)) {
+    throw new LanguageError(
+      `Invalid ${kind} '${name}': class and trait names must start with a capital letter, followed by letters and digits only.`,
+      lineNumber,
+      "Lexer",
+    );
+  }
+}
+
 export interface KeywordSpec {
   type: TokenType;
   value: string | boolean;
@@ -158,6 +171,7 @@ export const SINGLE_CHAR_TOKENS: Record<string, TokenType> = {
   ",": "COMMA",
   ":": "COLON",
   ";": "SEMICOLON",
+  ".": "DOT",
 };
 
 export const COMPOUND_TO_OP: Record<string, string> = {

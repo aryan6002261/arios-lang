@@ -1,6 +1,7 @@
 import { dsaLength, dsaTypeName, formatDsaValue, linkedListToArray, queueToArray, dequeToArray, treeSearch, trieFindNode, type DsaData } from "./dsaUtils.js";
 import { LanguageError } from "./errors.js";
 import { checkBigIntSize } from "./mathTextUtils.js";
+import { formatObjectDefault, isSubclassOf, type BoundMethodData, type ClassDef, type ObjectData, type TraitDef } from "./oopUtils.js";
 import { formatTableText } from "./tableUtils.js";
 import type { DeclaredType, DictEntry, FunctionValueData, GeneratorState, RuntimeValue, TableData, TimerState } from "./types.js";
 
@@ -32,6 +33,7 @@ export const BOOL_MODE = {
     if (val.type === "dict") return val.value.length > 0;
     if (val.type === "table") return val.value.rows.length > 0;
     if (val.type === "dsa") return dsaLength(val.value) > 0;
+    if (val.type === "object" || val.type === "class" || val.type === "trait" || val.type === "boundMethod") return true;
     if (val.type === "bool") return val.value;
     return false;
   },
@@ -77,7 +79,7 @@ export function hashableKey(val: RuntimeValue, label: string, line: number): str
 export function formatRuntimeValue(
   val: {
     type: RuntimeValue["type"];
-    value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | TableData | DsaData | FunctionValueData | GeneratorState | TimerState;
+    value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | TableData | DsaData | ObjectData | ClassDef | TraitDef | BoundMethodData | FunctionValueData | GeneratorState | TimerState;
     displayValue?: string;
   },
   inContainer = false,
@@ -87,6 +89,15 @@ export function formatRuntimeValue(
   if (val.type === "int" && typeof val.displayValue === "string") return val.displayValue;
   if (val.type === "table") return formatTableText(val.value as TableData);
   if (val.type === "dsa") return formatDsaValue(val.value as DsaData);
+  if (val.type === "object") {
+    return formatObjectDefault(val.value as ObjectData, (v, ic, s) => formatRuntimeValue(v, ic, s), seen);
+  }
+  if (val.type === "class") return `<class ${(val.value as ClassDef).name}>`;
+  if (val.type === "trait") return `<trait ${(val.value as TraitDef).name}>`;
+  if (val.type === "boundMethod") {
+    const bm = val.value as BoundMethodData;
+    return `<method ${bm.obj.classDef.name}.${bm.resolved.def.name}>`;
+  }
   if (val.type === "function") return val.displayValue ?? `<function ${(val.value as FunctionValueData).name}>`;
   if (val.type === "generator") return `<generator #${(val.value as GeneratorState).id}>`;
   if (val.type === "timer") return `<timer #${(val.value as TimerState).id}>`;
@@ -126,12 +137,19 @@ export function formatRuntimeValue(
 
 export function formatDisplayValue(
   dataType: RuntimeValue["type"],
-  value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | TableData | DsaData | FunctionValueData | GeneratorState | TimerState,
+  value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | TableData | DsaData | ObjectData | ClassDef | TraitDef | BoundMethodData | FunctionValueData | GeneratorState | TimerState,
   raw?: string,
 ): string {
   if (dataType === "nothing") return "nothing";
   if (dataType === "table") return formatTableText(value as TableData);
   if (dataType === "dsa") return formatDsaValue(value as DsaData);
+  if (dataType === "object") return formatObjectDefault(value as ObjectData, (v, ic, s) => formatRuntimeValue(v, ic, s));
+  if (dataType === "class") return `<class ${(value as ClassDef).name}>`;
+  if (dataType === "trait") return `<trait ${(value as TraitDef).name}>`;
+  if (dataType === "boundMethod") {
+    const bm = value as BoundMethodData;
+    return `<method ${bm.obj.classDef.name}.${bm.resolved.def.name}>`;
+  }
   if (dataType === "function") return `<function ${(value as FunctionValueData).name}>`;
   if (dataType === "generator") return `<generator #${(value as GeneratorState).id}>`;
   if (dataType === "timer") return `<timer #${(value as TimerState).id}>`;
@@ -185,6 +203,10 @@ export function cloneValue(val: RuntimeValue): RuntimeValue {
   if (val.type === "dict") return { type: "dict", value: val.value, displayValue: formatRuntimeValue(val) };
   if (val.type === "table") return { type: "table", value: val.value, displayValue: formatTableText(val.value) };
   if (val.type === "dsa") return { type: "dsa", value: val.value, displayValue: formatDsaValue(val.value) };
+  if (val.type === "object") return { type: "object", value: val.value, displayValue: formatRuntimeValue(val) };
+  if (val.type === "class") return { type: "class", value: val.value, displayValue: val.displayValue };
+  if (val.type === "trait") return { type: "trait", value: val.value, displayValue: val.displayValue };
+  if (val.type === "boundMethod") return { type: "boundMethod", value: val.value, displayValue: val.displayValue };
   if (val.type === "int") return { type: "int", value: val.value, big: val.big, displayValue: val.displayValue };
   if (val.type === "float") return { type: "float", value: val.value, displayValue: val.displayValue };
   if (val.type === "str") return { type: "str", value: val.value, displayValue: val.displayValue };
@@ -233,6 +255,17 @@ export function deepCopyValue(val: RuntimeValue, seen: Map<object, RuntimeValue>
     const copiedRows = val.value.rows.map((r) => r.map((cell) => deepCopyValue(cell, seen)));
     const tbl: TableData = { columns: [...val.value.columns], rows: copiedRows };
     return { type: "table", value: tbl, displayValue: formatTableText(tbl) };
+  }
+  if (val.type === "object") {
+    const existing = seen.get(val.value);
+    if (existing) return existing;
+    const copiedFields = new Map<string, RuntimeValue>();
+    const copiedObj: ObjectData = { classDef: val.value.classDef, fields: copiedFields, builtinBase: val.value.builtinBase };
+    const wrap: Extract<RuntimeValue, { type: "object" }> = { type: "object", value: copiedObj, displayValue: "" };
+    seen.set(val.value, wrap);
+    for (const [k, fv] of val.value.fields.entries()) copiedFields.set(k, deepCopyValue(fv, seen));
+    wrap.displayValue = formatRuntimeValue(wrap);
+    return wrap;
   }
   return cloneValue(val);
 }
@@ -301,6 +334,23 @@ export function valuesEqual(left: RuntimeValue, right: RuntimeValue, seen: Set<o
     return left.value.rows.every((r, ri) =>
       r.every((cell, ci) => valuesEqual(cell, right.value.rows[ri][ci], seen)),
     );
+  }
+  if (left.type === "object" && right.type === "object") {
+    if (left.value === right.value) return true;
+    if (left.value.classDef.name !== right.value.classDef.name) return false;
+    if (seen.has(left.value) && seen.has(right.value)) return true;
+    seen.add(left.value);
+    seen.add(right.value);
+    let ok = left.value.fields.size === right.value.fields.size;
+    if (ok) {
+      for (const [k, lv] of left.value.fields.entries()) {
+        const rv = right.value.fields.get(k);
+        if (!rv || !valuesEqual(lv, rv, seen)) { ok = false; break; }
+      }
+    }
+    seen.delete(left.value);
+    seen.delete(right.value);
+    return ok;
   }
   if (left.type === "int" && right.type === "int" && (left.big !== undefined || right.big !== undefined)) {
     return (left.big ?? BigInt(left.value)) === (right.big ?? BigInt(right.value));
@@ -751,6 +801,10 @@ export function typeNameOf(val: RuntimeValue): string {
   if (val.type === "dict") return "dictionary";
   if (val.type === "table") return "table";
   if (val.type === "dsa") return dsaTypeName(val.value);
+  if (val.type === "object") return val.value.classDef.name;
+  if (val.type === "class") return "class";
+  if (val.type === "trait") return "trait";
+  if (val.type === "boundMethod") return "function";
   if (val.type === "function") return "function";
   if (val.type === "generator") return "generator";
   if (val.type === "timer") return "timer";
@@ -767,8 +821,10 @@ export function matchesDeclaredType(val: RuntimeValue, declared: DeclaredType): 
   if (declared === "set") return val.type === "set";
   if (declared === "dictionary") return val.type === "dict";
   if (declared === "table") return val.type === "table";
-  if (declared === "function") return val.type === "function";
+  if (declared === "function") return val.type === "function" || val.type === "boundMethod";
+  if (declared === "object") return val.type === "object";
   if (declared === "truth") return val.type === "bool" || (val.type === "int" && (val.value === 0 || val.value === 1));
+  if (val.type === "object") return isSubclassOf(val.value.classDef, declared);
   return false;
 }
 

@@ -1,4 +1,5 @@
 import type { DsaData } from "./dsaUtils.js";
+import type { BoundMethodData, ClassDef, ClassMemberAst, ObjectData, TraitDef } from "./oopUtils.js";
 
 export type ErrorStage = "Lexer" | "Parser" | "Evaluator" | "Runtime";
 
@@ -71,6 +72,7 @@ export type TokenType =
   | "COMMA"
   | "COLON"
   | "SEMICOLON"
+  | "DOT"
   | "NEWLINE"
   | "STRING"
   | "INT"
@@ -162,7 +164,9 @@ export type DeclaredType =
   | "dictionary"
   | "table"
   | "function"
-  | "truth";
+  | "truth"
+  | "object"
+  | string;
 
 export interface FunctionParamSpec {
   name: string;
@@ -206,6 +210,10 @@ export type RuntimeValue =
   | { type: "dict"; value: DictEntry[]; displayValue: string }
   | { type: "table"; value: TableData; displayValue: string }
   | { type: "dsa"; value: DsaData; displayValue: string }
+  | { type: "object"; value: ObjectData; displayValue: string }
+  | { type: "class"; value: ClassDef; displayValue: string }
+  | { type: "trait"; value: TraitDef; displayValue: string }
+  | { type: "boundMethod"; value: BoundMethodData; displayValue: string }
   | { type: "function"; value: FunctionValueData; displayValue: string }
   | { type: "generator"; value: GeneratorState; displayValue: string }
   | { type: "timer"; value: TimerState; displayValue: string };
@@ -214,7 +222,7 @@ export interface VariableCell {
   name: string;
   address: number;
   type: RuntimeValue["type"];
-  value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | TableData | DsaData | FunctionValueData | GeneratorState | TimerState;
+  value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | TableData | DsaData | ObjectData | ClassDef | TraitDef | BoundMethodData | FunctionValueData | GeneratorState | TimerState;
   big?: bigint;
   keys?: Set<string>;
   isConstant?: boolean;
@@ -234,6 +242,7 @@ export interface VariableSnapshot {
   type: RuntimeValue["type"];
   value: number | string | boolean | null;
   displayValue: string;
+  fields?: Array<{ name: string; value: string }>;
 }
 
 export interface FunctionSnapshot {
@@ -247,6 +256,7 @@ export interface StepInfo {
   variables: VariableSnapshot[];
   functions: FunctionSnapshot[];
   callStack?: string[];
+  myObject?: { className: string; fields: Array<{ name: string; value: string }> };
 }
 
 export interface ProfileLineStat {
@@ -585,6 +595,16 @@ export type ExprNode =
   | { type: "STORAGE_LIST"; line: number }
   | { type: "READ_TEXT_FILE"; line: number }
   | { type: "READ_LINES_FILE"; line: number }
+  // Phase v19: OOP expressions
+  | { type: "NEW_OBJECT"; className: string; args: ExprNode[]; callArgs?: CallArg[]; line: number }
+  | { type: "MY_REF"; fieldName?: string; line: number }
+  | { type: "GET_PROP"; target: ExprNode; propName: string; viaDot?: boolean; line: number }
+  | { type: "ASK_CALL"; target: ExprNode; methodName: string; args: ExprNode[]; callArgs?: CallArg[]; mode: "to" | "for" | "dot"; line: number }
+  | { type: "PARENT_CALL"; methodName: string; args: ExprNode[]; callArgs?: CallArg[]; viaDot?: boolean; line: number }
+  | { type: "TRAIT_CALL"; traitName: string; methodName: string; args: ExprNode[]; callArgs?: CallArg[]; line: number }
+  | { type: "FIELDS_OF"; target: ExprNode; line: number }
+  | { type: "IS_A_CHECK"; target: ExprNode; typeName: string; negated: boolean; line: number }
+  | { type: "CAN_TRAIT_CHECK"; target: ExprNode; traitName: string; line: number }
   | { type: "CALL"; name: string; callee?: ExprNode; args: ExprNode[]; callArgs?: CallArg[]; line: number };
 
 export type MutationTargetNode = Extract<ExprNode, { type: "VAR_REF" | "INDEX" }>;
@@ -643,7 +663,7 @@ export type StmtNode =
   | { type: "USE_GROUPS"; groups: string[]; line: number }
   | { type: "GLOBAL_DECL"; names: string[]; line: number }
   | { type: "CONST_ASSIGN"; name: string; valueNode: ExprNode; line: number }
-  | { type: "DECLARE_TYPED"; name: string; declaredType: DeclaredType; valueNode: ExprNode; line: number }
+  | { type: "DECLARE_TYPED"; name: string; declaredType: DeclaredType; allowNothing?: boolean; valueNode: ExprNode; line: number }
   | { type: "ENUM_DECL"; enumName: string; members: string[]; line: number }
   | { type: "DESTRUCTURE_ASSIGN"; targets: DestructureTarget[]; valueNodes: ExprNode[]; line: number }
   | { type: "YIELD_STMT"; valueNode: ExprNode; line: number }
@@ -656,7 +676,7 @@ export type StmtNode =
   | { type: "TEST_DEF"; name: string; body: StmtNode[]; line: number }
   | { type: "SETUP_BLOCK"; body: StmtNode[]; line: number }
   | { type: "ASSERT_STMT"; condition: ExprNode; messageNode?: ExprNode | null; line: number }
-  | { type: "EXPECT_STMT"; mode: "equal" | "fail" | "close" | "contain"; actualNode: ExprNode; expectedNode?: ExprNode | null; withinNode?: ExprNode | null; line: number }
+  | { type: "EXPECT_STMT"; mode: "equal" | "fail" | "close" | "contain" | "beA"; actualNode: ExprNode; expectedNode?: ExprNode | null; withinNode?: ExprNode | null; typeName?: string; line: number }
   | { type: "RUN_TESTS"; filterNode?: ExprNode | null; line: number }
   | { type: "STORAGE_SAVE"; valueNode: ExprNode; keyNode: ExprNode; line: number }
   | { type: "STORAGE_DELETE"; keyNode: ExprNode; line: number }
@@ -685,6 +705,16 @@ export type StmtNode =
   | { type: "FORM_ADD_LABEL"; labelNode: ExprNode; line: number }
   | { type: "FORM_CLEAR"; line: number }
   | { type: "EXIT_PROGRAM"; line: number }
+  // Phase v19: OOP statements
+  | { type: "CLASS_DEF"; name: string; parentName?: string | null; traitNames: string[]; members: ClassMemberAst[]; line: number }
+  | { type: "TRAIT_DEF"; name: string; members: ClassMemberAst[]; line: number }
+  | { type: "SET_PROP"; target: ExprNode; propName: string; valueNode: ExprNode; op?: string; rawOp?: string; viaDot?: boolean; line: number }
+  | { type: "MY_SET"; fieldName: string; valueNode: ExprNode; op?: string; rawOp?: string; line: number }
+  | { type: "MY_INC_DEC"; fieldName: string; op: "++" | "--"; line: number }
+  | { type: "PROP_INC_DEC"; target: ExprNode; propName: string; op: "++" | "--"; viaDot?: boolean; line: number }
+  | { type: "ASK_STMT"; call: Extract<ExprNode, { type: "ASK_CALL" }>; line: number }
+  | { type: "PARENT_CALL_STMT"; call: Extract<ExprNode, { type: "PARENT_CALL" }>; line: number }
+  | { type: "TRAIT_CALL_STMT"; call: Extract<ExprNode, { type: "TRAIT_CALL" }>; line: number }
   | { type: "ASSIGNMENT"; name: string; valueNode: ExprNode; line: number }
   | { type: "MULTI_ASSIGN"; targets: string[]; valueNodes: ExprNode[]; line: number }
   | { type: "COMPOUND_ASSIGN"; name: string; op: string; rawOp: string; valueNode: ExprNode; line: number }

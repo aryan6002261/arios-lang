@@ -532,7 +532,24 @@ function renderVariables(variables: VariableSnapshot[]): void {
 
     const valueTd = document.createElement("td");
     valueTd.className = "var-value";
-    valueTd.textContent = variable.type === "str" ? `"${variable.displayValue}"` : variable.displayValue;
+    if (variable.type === "object" && variable.fields && variable.fields.length > 0) {
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.className = "cursor-pointer";
+      summary.textContent = variable.displayValue;
+      details.appendChild(summary);
+      const list = document.createElement("ul");
+      list.className = "list-unstyled mb-0 ps-3 small text-body-secondary font-monospace";
+      for (const f of variable.fields) {
+        const li = document.createElement("li");
+        li.textContent = `${f.name}: ${f.value}`;
+        list.appendChild(li);
+      }
+      details.appendChild(list);
+      valueTd.appendChild(details);
+    } else {
+      valueTd.textContent = variable.type === "str" ? `"${variable.displayValue}"` : variable.displayValue;
+    }
 
     const typeTd = document.createElement("td");
     typeTd.className = "pe-3 text-end";
@@ -569,9 +586,15 @@ function showStepPause(info: StepInfo): void {
   stepLineLabel.textContent = `Line ${info.line}`;
   stepBar.classList.remove("d-none");
   if (stepStackLabel) {
-    stepStackLabel.textContent = info.callStack && info.callStack.length > 0
-      ? `Stack: ${info.callStack.join(" → ")}`
-      : "";
+    const parts: string[] = [];
+    if (info.callStack && info.callStack.length > 0) {
+      parts.push(`Stack: ${info.callStack.join(" → ")}`);
+    }
+    if (info.myObject) {
+      const ftxt = info.myObject.fields.map((f) => `${f.name}=${f.value}`).join(", ");
+      parts.push(`my (${info.myObject.className}): ${ftxt}`);
+    }
+    stepStackLabel.textContent = parts.join(" | ");
   }
   renderVariables(info.variables);
   renderFunctions(info.functions);

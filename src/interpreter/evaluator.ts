@@ -104,6 +104,27 @@ import {
   sievePrimes,
   subsets,
 } from "./mathTextUtils.js";
+import {
+  BUILTIN_EXTENDABLE_MAP,
+  classHasTrait,
+  didYouMean,
+  findSharedFieldOwner,
+  findSharedMethod,
+  formatObjectDefault,
+  isSubclassOf,
+  NON_EXTENDABLE_BUILTINS,
+  resolveHook,
+  type BoundMethodData,
+  type ClassDef,
+  type ClassMemberAst,
+  type FieldDef,
+  type HookMap,
+  type MethodDef,
+  type MustHaveDef,
+  type ObjectData,
+  type ResolvedMethod,
+  type TraitDef,
+} from "./oopUtils.js";
 import { parse } from "./parser.js";
 import {
   computeAggregate,
@@ -178,7 +199,41 @@ function cellToRuntimeValue(cell: VariableCell): RuntimeValue {
   if (cell.type === "dsa") {
     return { type: "dsa", value: cell.value as DsaData, displayValue: formatDsaValue(cell.value as DsaData) };
   }
+  if (cell.type === "object") {
+    const obj = cell.value as ObjectData;
+    return { type: "object", value: obj, displayValue: formatRuntimeValue(cell) };
+  }
+  if (cell.type === "class") {
+    const cls = cell.value as ClassDef;
+    return { type: "class", value: cls, displayValue: `<class ${cls.name}>` };
+  }
+  if (cell.type === "trait") {
+    const tr = cell.value as TraitDef;
+    return { type: "trait", value: tr, displayValue: `<trait ${tr.name}>` };
+  }
+  if (cell.type === "boundMethod") {
+    const bm = cell.value as BoundMethodData;
+    return { type: "boundMethod", value: bm, displayValue: `<method ${bm.obj.classDef.name}.${bm.resolved.def.name}>` };
+  }
   return { type: "list", value: cell.value as RuntimeValue[], displayValue: formatRuntimeValue(cell) };
+}
+
+function unwrapDsa(val: RuntimeValue): DsaData | null {
+  if (val.type === "dsa") return val.value;
+  if (val.type === "object" && val.value.builtinBase) return val.value.builtinBase;
+  return null;
+}
+
+function objectToPublicDict(obj: ObjectData, line: number): Extract<RuntimeValue, { type: "dict" }> {
+  const pairs: Array<{ key: RuntimeValue; value: RuntimeValue }> = [];
+  for (const fname of obj.classDef.resolvedFieldOrder) {
+    const def = obj.classDef.resolvedFields.get(fname);
+    if (def?.hidden) continue;
+    const v = obj.fields.get(fname);
+    if (!v) continue;
+    pairs.push({ key: { type: "str", value: fname, displayValue: fname }, value: cloneValue(v) });
+  }
+  return makeDict(pairs, line);
 }
 
 function lookupVariable(scope: Scope, name: string): VariableCell | null {
@@ -241,17 +296,35 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
   const fnMemoCache = new Map<string, Map<string, RuntimeValue>>();
   const MAX_TEXT_FILE_BYTES = 5 * 1024 * 1024;
 
+  const classRegistry = new Map<string, ClassDef>();
+  const traitRegistry = new Map<string, TraitDef>();
+  const activeObjectStack: Array<{ obj: ObjectData | null; cls: ClassDef | null; parentCreatedCalled: boolean }> = [];
+  let currentSourceFile: string | undefined = undefined;
+
   function serializeForStorage(val: RuntimeValue): string {
-    const enc = (v: RuntimeValue): unknown => {
+    const enc = (v: RuntimeValue, seen = new Set<object>()): unknown => {
       if (v.type === "nothing") return { $t: "nothing" };
       if (v.type === "int") return v.big !== undefined ? { $t: "bigint", v: v.big.toString() } : v.value;
       if (v.type === "float") return { $t: "float", v: v.value };
       if (v.type === "bool") return { $t: "bool", v: v.value };
       if (v.type === "str") return v.value;
-      if (v.type === "list") return v.value.map(enc);
-      if (v.type === "set") return { $t: "set", v: v.value.map(enc) };
-      if (v.type === "dict") return { $t: "dict", v: v.value.map((e) => [enc(e.key), enc(e.value)]) };
-      if (v.type === "table") return { $t: "table", cols: v.value.columns, rows: v.value.rows.map((r) => r.map(enc)) };
+      if (v.type === "function" || v.type === "boundMethod" || v.type === "generator" || v.type === "timer") {
+        throw new LanguageError(`Cannot save a '${typeNameOf(v)}' value to browser storage.`, 1, "Evaluator", "type");
+      }
+      if (v.type === "list") return v.value.map((x) => enc(x, seen));
+      if (v.type === "set") return { $t: "set", v: v.value.map((x) => enc(x, seen)) };
+      if (v.type === "dict") return { $t: "dict", v: v.value.map((e) => [enc(e.key, seen), enc(e.value, seen)]) };
+      if (v.type === "table") return { $t: "table", cols: v.value.columns, rows: v.value.rows.map((r) => r.map((x) => enc(x, seen))) };
+      if (v.type === "object") {
+        if (seen.has(v.value)) throw new LanguageError(`Cannot save circular object '${v.value.classDef.name}' to storage.`, 1, "Evaluator");
+        seen.add(v.value);
+        const fobj: Record<string, unknown> = {};
+        for (const [fn, fv] of v.value.fields.entries()) {
+          fobj[fn] = enc(fv, seen);
+        }
+        seen.delete(v.value);
+        return { $t: "object", cls: v.value.classDef.name, fields: fobj };
+      }
       return formatRuntimeValue(v, false);
     };
     return JSON.stringify(enc(val));
@@ -283,6 +356,27 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         if (rec.$t === "table") {
           const tbl: TableData = { columns: rec.cols as string[], rows: (rec.rows as unknown[][]).map((r) => r.map(dec)) };
           return makeTableValue(tbl);
+        }
+        if (rec.$t === "object") {
+          const clsName = String(rec.cls);
+          const cls = classRegistry.get(clsName);
+          if (!cls) {
+            throw new LanguageError(`Cannot load saved '${clsName}' object: class '${clsName}' is not defined.`, line, "Evaluator", "notFound");
+          }
+          const fMap = new Map<string, RuntimeValue>();
+          const rawFields = (rec.fields ?? {}) as Record<string, unknown>;
+          for (const fname of cls.resolvedFieldOrder) {
+            if (Object.prototype.hasOwnProperty.call(rawFields, fname)) {
+              fMap.set(fname, dec(rawFields[fname]));
+            } else {
+              fMap.set(fname, { type: "nothing", value: null, displayValue: "nothing" });
+            }
+          }
+          const obj: ObjectData = { classDef: cls, fields: fMap };
+          if (cls.builtinParent) {
+            obj.builtinBase = makeBuiltinDsa(cls.builtinParent, 10);
+          }
+          return { type: "object", value: obj, displayValue: formatObjectDefault(obj, (v, ic, s) => formatRuntimeValue(v, ic, s)) };
         }
       }
       return { type: "str", value: String(x), displayValue: String(x) };
@@ -392,17 +486,44 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         cell.type === "dict" ||
         cell.type === "table" ||
         cell.type === "dsa" ||
+        cell.type === "object" ||
+        cell.type === "class" ||
+        cell.type === "trait" ||
+        cell.type === "boundMethod" ||
         cell.type === "function" ||
         cell.type === "generator" ||
         cell.type === "timer";
+      let fields: Array<{ name: string; value: string }> | undefined;
+      if (cell.type === "object") {
+        const obj = cell.value as ObjectData;
+        fields = [];
+        for (const fname of obj.classDef.resolvedFieldOrder) {
+          const def = obj.classDef.resolvedFields.get(fname);
+          if (def?.hidden) continue;
+          const v = obj.fields.get(fname);
+          if (v) fields.push({ name: fname, value: formatRuntimeValue(v, true) });
+        }
+      }
       return {
         name: cell.name,
         address: cell.address,
         type: cell.type,
-        value: isContainer ? formatRuntimeValue(cell) : (cell.value as number | string | boolean),
+        value: isContainer ? formatRuntimeValue(cell) : (cell.value as number | string | boolean | null),
         displayValue: formatRuntimeValue(cell),
+        fields,
       };
     });
+  }
+
+  function snapshotMyObject(): { className: string; fields: Array<{ name: string; value: string }> } | undefined {
+    const top = activeObjectStack[activeObjectStack.length - 1];
+    if (!top?.obj) return undefined;
+    const fields: Array<{ name: string; value: string }> = [];
+    for (const fname of top.obj.classDef.resolvedFieldOrder) {
+      const v = top.obj.fields.get(fname);
+      if (v) fields.push({ name: fname, value: formatRuntimeValue(v, true) });
+    }
+    return { className: top.obj.classDef.name, fields };
   }
 
   function snapshotFunctions(): FunctionSnapshot[] {
@@ -506,8 +627,28 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
       return;
     }
     if (target.kind === "dict") {
+      if (val.type === "object") {
+        for (const keyName of target.keys) {
+          const def = val.value.classDef.resolvedFields.get(keyName);
+          if (!def) {
+            const hint = didYouMean(keyName, val.value.classDef.resolvedFields.keys());
+            throw new LanguageError(
+              `${val.value.classDef.name} has no field '${keyName}'${hint ? `, did you mean '${hint}'?` : "."}`,
+              line,
+              "Evaluator",
+              "notFound",
+            );
+          }
+          if (def.hidden && !isCallerInsideClass(val.value.classDef.name)) {
+            throw new LanguageError(`${keyName} is hidden`, line, "Evaluator", "hidden");
+          }
+          const fv = val.value.fields.get(keyName) ?? { type: "nothing" as const, value: null, displayValue: "nothing" };
+          writeVariable(scope, keyName, cloneValue(fv), { line });
+        }
+        return;
+      }
       if (val.type !== "dict") {
-        throw new LanguageError(`Cannot unpack '${typeNameOf(val)}' into '{...}' (expected dictionary).`, line, "Evaluator", "type");
+        throw new LanguageError(`Cannot unpack '${typeNameOf(val)}' into '{...}' (expected dictionary or object).`, line, "Evaluator", "type");
       }
       for (const keyName of target.keys) {
         const entry = val.value.find((e) => e.key.type === "str" && e.key.value === keyName);
@@ -525,12 +666,13 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
     }
     if (pat.kind === "type") {
       if (pat.typeName === "nothing") return val.type === "nothing";
+      if (val.type === "object" && classHasTrait(val.value.classDef, pat.typeName)) return true;
       return matchesDeclaredType(val, pat.typeName);
     }
     if (pat.kind === "bind") {
       writeVariable(boundScope, pat.name, cloneValue(val), { line, forceLocal: true });
       if (pat.guard) {
-        return BOOL_MODE.isTruthy(await evalExpr(pat.guard, boundScope));
+        return evalTruthy(await evalExpr(pat.guard, boundScope), line);
       }
       return true;
     }
@@ -552,6 +694,16 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
       return true;
     }
     if (pat.kind === "dict") {
+      if (val.type === "object") {
+        for (const e of pat.entries) {
+          const def = val.value.classDef.resolvedFields.get(e.key);
+          if (!def || def.hidden) return false;
+          const fv = val.value.fields.get(e.key);
+          if (!fv) return false;
+          if (!(await matchPattern(e.pattern, fv, outerScope, boundScope, line))) return false;
+        }
+        return true;
+      }
       if (val.type !== "dict") return false;
       for (const e of pat.entries) {
         const found = val.value.find((de) => String(de.key.value) === e.key);
@@ -927,7 +1079,16 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         if (st.type === "EXPORT_DECL") for (const nm of st.names) exportedNames.add(nm);
       }
       const prevFns = new Set(functions.keys());
-      const libSignal = await execBlock(libStmts, libScope, true);
+      const prevClasses = new Set(classRegistry.keys());
+      const prevTraits = new Set(traitRegistry.keys());
+      const prevSourceFile = currentSourceFile;
+      currentSourceFile = target;
+      let libSignal: FlowSignal | null = null;
+      try {
+        libSignal = await execBlock(libStmts, libScope, true);
+      } finally {
+        currentSourceFile = prevSourceFile;
+      }
       if (libSignal && libSignal.kind === "goto") {
         throw new LanguageError(`Cannot jump to label '${libSignal.label}' outside imported file '${target}'.`, libSignal.line, "Evaluator");
       }
@@ -938,13 +1099,25 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         newFnDefs.set(fnName, functions.get(fnName)!);
         functions.delete(fnName);
       }
+      const newClassNames = Array.from(classRegistry.keys()).filter((cName) => !prevClasses.has(cName));
+      const newClassDefs = new Map<string, ClassDef>();
+      for (const cName of newClassNames) {
+        newClassDefs.set(cName, classRegistry.get(cName)!);
+        classRegistry.delete(cName);
+      }
+      const newTraitNames = Array.from(traitRegistry.keys()).filter((tName) => !prevTraits.has(tName));
+      const newTraitDefs = new Map<string, TraitDef>();
+      for (const tName of newTraitNames) {
+        newTraitDefs.set(tName, traitRegistry.get(tName)!);
+        traitRegistry.delete(tName);
+      }
       if (exportedNames.size > 0) {
         const chosen = onlyNames ?? Array.from(exportedNames);
         for (const nm of chosen) {
           if (!exportedNames.has(nm)) {
             throw new LanguageError(`'${nm}' is not exported by '${target}'.`, line, "Evaluator");
           }
-          if (globalScopeObj.vars.has(nm) || functions.has(nm)) {
+          if (globalScopeObj.vars.has(nm) || functions.has(nm) || classRegistry.has(nm) || traitRegistry.has(nm)) {
             throw new LanguageError(
               `Name clash importing '${nm}' from '${target}'. Import fewer names using: import <${target}> only [...]`,
               line,
@@ -955,6 +1128,10 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           if (cell) writeVariable(globalScopeObj, nm, cellToRuntimeValue(cell), { line });
           const fnDef = newFnDefs.get(nm);
           if (fnDef) functions.set(nm, fnDef);
+          const cDef = newClassDefs.get(nm);
+          if (cDef) classRegistry.set(nm, cDef);
+          const tDef = newTraitDefs.get(nm);
+          if (tDef) traitRegistry.set(nm, tDef);
         }
       }
       loadedImports.add(key);
@@ -966,6 +1143,850 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
     } finally {
       importStack.pop();
     }
+  }
+
+  // --- Phase v19: Object-Oriented Runtime Helpers ---
+  function makeBuiltinDsa(kind: string, groupSize: number): DsaData {
+    if (kind === "stack") return createStack();
+    if (kind === "queue") return createQueue();
+    if (kind === "deque") return createDeque();
+    if (kind === "minHeap") return createHeap("minHeap");
+    if (kind === "maxHeap") return createHeap("maxHeap");
+    if (kind === "linkedList") return createLinkedList();
+    if (kind === "graph") return createGraph(false);
+    if (kind === "directedGraph") return createGraph(true);
+    if (kind === "tree") return createTree();
+    if (kind === "trie") return createTrie();
+    return createUnionFind(groupSize);
+  }
+
+  function isCallerInsideClass(targetClassName: string): boolean {
+    const active = activeObjectStack[activeObjectStack.length - 1];
+    if (!active?.cls) return false;
+    return isSubclassOf(active.cls, targetClassName) || isSubclassOf(classRegistry.get(targetClassName) ?? active.cls, active.cls.name);
+  }
+
+  function assertHiddenAccessible(memberName: string, isHidden: boolean, ownerClassName: string, line: number): void {
+    if (!isHidden) return;
+    if (!isCallerInsideClass(ownerClassName)) {
+      throw new LanguageError(`${memberName} is hidden`, line, "Evaluator", "hidden");
+    }
+  }
+
+  function getActiveMyObject(keyword: string, line: number): { obj: ObjectData; cls: ClassDef; parentCreatedCalled: boolean } {
+    const active = activeObjectStack[activeObjectStack.length - 1];
+    if (!active || !active.cls) {
+      throw new LanguageError(`'${keyword}' can only be used inside a class method.`, line, "Evaluator");
+    }
+    if (!active.obj) {
+      throw new LanguageError(`'${keyword}' cannot be used inside a shared method.`, line, "Evaluator");
+    }
+    return { obj: active.obj, cls: active.cls, parentCreatedCalled: active.parentCreatedCalled };
+  }
+
+  async function resolveOopArgs(
+    rawCallArgs: CallArg[] | undefined,
+    rawArgs: ExprNode[],
+    scope: Scope,
+    line: number,
+  ): Promise<{ positional: RuntimeValue[]; named: Map<string, RuntimeValue> | null }> {
+    const list: CallArg[] = rawCallArgs ?? rawArgs.map((v) => ({ value: v }));
+    const positional: RuntimeValue[] = [];
+    let named: Map<string, RuntimeValue> | null = null;
+    for (const a of list) {
+      const val = await evalExpr(a.value, scope);
+      if (a.spread) {
+        if (val.type !== "list" && val.type !== "set") {
+          throw new LanguageError(`Spread '...' requires a list or set (got '${typeNameOf(val)}').`, line, "Evaluator", "type");
+        }
+        for (const item of val.value) positional.push(cloneValue(item));
+      } else if (a.named) {
+        if (!named) named = new Map();
+        named.set(a.named, val);
+      } else {
+        positional.push(val);
+      }
+    }
+    return { positional, named };
+  }
+
+  async function invokeMethodDef(
+    def: MethodDef,
+    ownerClass: ClassDef | null,
+    targetObj: ObjectData | null,
+    positionalArgs: RuntimeValue[],
+    namedArgs: Map<string, RuntimeValue> | null,
+    line: number,
+    isConstructor = false,
+  ): Promise<RuntimeValue> {
+    if (callDepth >= MAX_CALL_DEPTH) {
+      const label = ownerClass ? `${ownerClass.name}.${def.name}` : def.name;
+      throw new LanguageError(
+        `Method '${label}' called itself too many times (stopped at depth ${MAX_CALL_DEPTH} to prevent infinite recursion).`,
+        line,
+        "Evaluator",
+      );
+    }
+
+    const specs: FunctionParamSpec[] =
+      def.paramSpecs && def.paramSpecs.length > 0
+        ? def.paramSpecs
+        : def.params.map((p) => ({ name: p }));
+
+    const parentScope = ownerClass ? ownerClass.closureScope : globalScopeObj;
+    const localScope: Scope = { vars: new Map(), parent: parentScope, globals: new Set() };
+    const remainingNamed = namedArgs ? new Map(namedArgs) : null;
+    let posIdx = 0;
+
+    for (const spec of specs) {
+      if (spec.isRest) {
+        const restItems = positionalArgs.slice(posIdx).map(cloneValue);
+        posIdx = positionalArgs.length;
+        writeVariable(
+          localScope,
+          spec.name,
+          { type: "list", value: restItems, displayValue: formatRuntimeValue({ type: "list", value: restItems }) },
+          { line, forceLocal: true },
+        );
+        continue;
+      }
+      let argVal: RuntimeValue | undefined;
+      if (remainingNamed && remainingNamed.has(spec.name)) {
+        argVal = remainingNamed.get(spec.name)!;
+        remainingNamed.delete(spec.name);
+      } else if (posIdx < positionalArgs.length) {
+        argVal = positionalArgs[posIdx++];
+      } else if (spec.defaultExpr) {
+        argVal = await evalExpr(spec.defaultExpr, localScope);
+      } else {
+        const label = ownerClass ? `${ownerClass.name}.${def.name}` : def.name;
+        const w = specs.length === 1 ? "argument" : "arguments";
+        throw new LanguageError(`Method '${label}' expects ${specs.length} ${w} (missing '${spec.name}').`, line, "Evaluator");
+      }
+      writeVariable(localScope, spec.name, argVal, { line, forceLocal: true });
+    }
+
+    if (posIdx < positionalArgs.length) {
+      const label = ownerClass ? `${ownerClass.name}.${def.name}` : def.name;
+      const w = specs.length === 1 ? "argument" : "arguments";
+      throw new LanguageError(`Method '${label}' expects ${specs.length} ${w}, but got ${positionalArgs.length}.`, line, "Evaluator");
+    }
+    if (remainingNamed && remainingNamed.size > 0) {
+      const label = ownerClass ? `${ownerClass.name}.${def.name}` : def.name;
+      const unknown = Array.from(remainingNamed.keys())[0];
+      throw new LanguageError(`Method '${label}' has no parameter named '${unknown}'.`, line, "Evaluator");
+    }
+
+    if (def.isGenerator) {
+      const genFn: FunctionValueData = {
+        name: ownerClass ? `${ownerClass.name}.${def.name}` : def.name,
+        params: def.params,
+        paramSpecs: def.paramSpecs,
+        body: def.body,
+        closureScope: parentScope,
+        isGenerator: true,
+        line: def.line,
+      };
+      return createGeneratorValue(genFn, localScope);
+    }
+
+    const frameLabel = ownerClass ? `${ownerClass.name}.${def.name}` : def.name;
+    const filePrefix = def.sourceFile ? ` (${def.sourceFile})` : "";
+    const objFrame = { obj: targetObj, cls: ownerClass, parentCreatedCalled: false };
+    callDepth++;
+    callStack.push(`${frameLabel}${filePrefix} (line ${line})`);
+    activeObjectStack.push(objFrame);
+    try {
+      const signal = await execBlock(def.body, localScope, false);
+      if (isConstructor && targetObj && ownerClass?.parentClass && !objFrame.parentCreatedCalled) {
+        const parentCtor = resolveHook(ownerClass.parentClass, "created");
+        if (parentCtor) {
+          const ctorSpecs: FunctionParamSpec[] = parentCtor.paramSpecs ?? parentCtor.params.map((p) => ({ name: p }));
+          const reqCount = ctorSpecs.filter((s) => !s.defaultExpr && !s.isRest).length;
+          if (reqCount > 0) {
+            throw new LanguageError(
+              `Constructor of '${ownerClass.name}' must call 'parent created(...)' because '${ownerClass.parentClass.name}' requires ${reqCount} argument${reqCount === 1 ? "" : "s"}.`,
+              def.line,
+              "Evaluator",
+            );
+          }
+          await invokeMethodDef(parentCtor, ownerClass.parentClass, targetObj, [], null, def.line, true);
+        }
+      }
+      if (signal && signal.kind === "return") {
+        return signal.value;
+      }
+      if (signal && signal.kind === "goto") {
+        throw new LanguageError(`Cannot jump to label '${signal.label}' outside method '${frameLabel}'.`, signal.line, "Evaluator");
+      }
+    } finally {
+      activeObjectStack.pop();
+      callStack.pop();
+      callDepth--;
+      for (const cell of localScope.vars.values()) memory.delete(cell.address);
+    }
+    return { type: "nothing", value: null, displayValue: "nothing" };
+  }
+
+  async function invokeObjectHook(
+    obj: ObjectData,
+    hookKey: keyof HookMap,
+    args: RuntimeValue[],
+    line: number,
+  ): Promise<{ found: true; value: RuntimeValue; hookLine: number } | { found: false }> {
+    const hookDef = resolveHook(obj.classDef, hookKey);
+    if (!hookDef) return { found: false };
+    const val = await invokeMethodDef(hookDef, obj.classDef, obj, args, null, line, false);
+    return { found: true, value: val, hookLine: hookDef.line };
+  }
+
+  async function evalTruthy(val: RuntimeValue, line: number): Promise<boolean> {
+    if (val.type === "object") {
+      const hr = await invokeObjectHook(val.value, "truthy", [], line);
+      if (hr.found) {
+        if (hr.value.type !== "int" && hr.value.type !== "float" && hr.value.type !== "bool") {
+          throw new LanguageError(
+            `'when true()' hook on '${val.value.classDef.name}' must return a truth value (1/0 or True/False), got '${typeNameOf(hr.value)}'.`,
+            hr.hookLine,
+            "Evaluator",
+            "type",
+          );
+        }
+        return BOOL_MODE.isTruthy(hr.value);
+      }
+      return true;
+    }
+    return BOOL_MODE.isTruthy(val);
+  }
+
+  async function formatValueForOutput(val: RuntimeValue, line: number): Promise<string> {
+    if (val.type === "object") {
+      const hr = await invokeObjectHook(val.value, "printed", [], line);
+      if (hr.found) {
+        if (hr.value.type !== "str") {
+          throw new LanguageError(
+            `'when printed()' hook on '${val.value.classDef.name}' must return text, got '${typeNameOf(hr.value)}'.`,
+            hr.hookLine,
+            "Evaluator",
+            "type",
+          );
+        }
+        return hr.value.value;
+      }
+    }
+    return formatRuntimeValue(val, false);
+  }
+
+  async function asTextWithHook(val: RuntimeValue, line: number): Promise<RuntimeValue> {
+    if (val.type === "object") {
+      const hr = await invokeObjectHook(val.value, "asText", [], line);
+      if (hr.found) {
+        if (hr.value.type !== "str") {
+          throw new LanguageError(
+            `'when as text()' hook on '${val.value.classDef.name}' must return text, got '${typeNameOf(hr.value)}'.`,
+            hr.hookLine,
+            "Evaluator",
+            "type",
+          );
+        }
+        return hr.value;
+      }
+      const pText = await formatValueForOutput(val, line);
+      return { type: "str", value: pText, displayValue: pText };
+    }
+    return convertToStr(val);
+  }
+
+  async function compareWithHooks(op: string, left: RuntimeValue, right: RuntimeValue, line: number): Promise<boolean> {
+    if ((op === "==" || op === "!=") && left.type === "object") {
+      const hr = await invokeObjectHook(left.value, "equals", [right], line);
+      if (hr.found) {
+        if (hr.value.type !== "int" && hr.value.type !== "float" && hr.value.type !== "bool") {
+          throw new LanguageError(
+            `'when equals()' hook on '${left.value.classDef.name}' must return a truth value (1/0 or True/False), got '${typeNameOf(hr.value)}'.`,
+            hr.hookLine,
+            "Evaluator",
+            "type",
+          );
+        }
+        const eq = BOOL_MODE.isTruthy(hr.value);
+        return op === "==" ? eq : !eq;
+      }
+    }
+    if ((op === "<" || op === "<=" || op === ">" || op === ">=") && left.type === "object") {
+      const hr = await invokeObjectHook(left.value, "comparedTo", [right], line);
+      if (!hr.found) {
+        throw new LanguageError(
+          `Cannot compare '${left.value.classDef.name}' with '${op}'. Define 'when compared to(other)' on '${left.value.classDef.name}'.`,
+          line,
+          "Evaluator",
+        );
+      }
+      if (!isNumeric(hr.value)) {
+        throw new LanguageError(
+          `'when compared to()' hook on '${left.value.classDef.name}' must return a number (negative, 0, or positive), got '${typeNameOf(hr.value)}'.`,
+          hr.hookLine,
+          "Evaluator",
+          "type",
+        );
+      }
+      const c = hr.value.value;
+      if (op === "<") return c < 0;
+      if (op === "<=") return c <= 0;
+      if (op === ">") return c > 0;
+      return c >= 0;
+    }
+    if ((op === "in" || op === "not in") && right.type === "object") {
+      const hr = await invokeObjectHook(right.value, "contains", [left], line);
+      if (hr.found) {
+        if (hr.value.type !== "int" && hr.value.type !== "float" && hr.value.type !== "bool") {
+          throw new LanguageError(
+            `'when contains()' hook on '${right.value.classDef.name}' must return a truth value (1/0 or True/False), got '${typeNameOf(hr.value)}'.`,
+            hr.hookLine,
+            "Evaluator",
+            "type",
+          );
+        }
+        const has = BOOL_MODE.isTruthy(hr.value);
+        return op === "in" ? has : !has;
+      }
+    }
+    return comparePair(op, left, right, line);
+  }
+
+  function methodDefFromAst(m: ClassMemberAst): MethodDef {
+    return {
+      name: m.methodName!,
+      params: m.params ?? [],
+      paramSpecs: m.paramSpecs,
+      body: m.body ?? [],
+      hidden: Boolean(m.hidden),
+      shared: Boolean(m.shared),
+      isGenerator: m.isGenerator,
+      cached: m.cached,
+      line: m.line,
+      sourceFile: currentSourceFile,
+    };
+  }
+
+  async function evalTraitDef(stmt: Extract<StmtNode, { type: "TRAIT_DEF" }>): Promise<void> {
+    if (callDepth > 0 || activeObjectStack.length > 0) {
+      throw new LanguageError("Traits can only be defined at the top level.", stmt.line, "Evaluator");
+    }
+    if (classRegistry.has(stmt.name) || traitRegistry.has(stmt.name)) {
+      throw new LanguageError(`A class or trait named '${stmt.name}' is already defined.`, stmt.line, "Evaluator");
+    }
+    const fields = new Map<string, FieldDef>();
+    const methods = new Map<string, MethodDef>();
+    const mustHave: MustHaveDef[] = [];
+    for (const m of stmt.members) {
+      if (m.kind === "field") {
+        if (fields.has(m.fieldName!)) {
+          throw new LanguageError(`Duplicate field '${m.fieldName}' in trait '${stmt.name}'.`, m.line, "Evaluator");
+        }
+        fields.set(m.fieldName!, {
+          name: m.fieldName!,
+          defaultExpr: m.defaultExpr,
+          hidden: Boolean(m.hidden),
+          shared: Boolean(m.shared),
+          line: m.line,
+        });
+      } else if (m.kind === "method") {
+        methods.set(m.methodName!, methodDefFromAst(m));
+      } else if (m.kind === "mustHave") {
+        mustHave.push({ name: m.methodName!, paramCount: m.paramCount ?? 0, line: m.line });
+      }
+    }
+    traitRegistry.set(stmt.name, {
+      kind: "trait",
+      name: stmt.name,
+      fields,
+      methods,
+      mustHave,
+      line: stmt.line,
+      sourceFile: currentSourceFile,
+    });
+  }
+
+  async function evalClassDef(stmt: Extract<StmtNode, { type: "CLASS_DEF" }>, scope: Scope): Promise<void> {
+    if (callDepth > 0 || activeObjectStack.length > 0) {
+      throw new LanguageError("Classes can only be defined at the top level.", stmt.line, "Evaluator");
+    }
+    if (classRegistry.has(stmt.name) || traitRegistry.has(stmt.name)) {
+      throw new LanguageError(`A class or trait named '${stmt.name}' is already defined.`, stmt.line, "Evaluator");
+    }
+
+    let parentClass: ClassDef | null = null;
+    let builtinParent: string | null = null;
+    if (stmt.parentName) {
+      if (stmt.parentName === stmt.name) {
+        throw new LanguageError(`Circular inheritance: class '${stmt.name}' cannot inherit from itself.`, stmt.line, "Evaluator");
+      }
+      if (NON_EXTENDABLE_BUILTINS.has(stmt.parentName)) {
+        throw new LanguageError(`Cannot extend built-in type '${stmt.parentName}'.`, stmt.line, "Evaluator");
+      }
+      if (Object.prototype.hasOwnProperty.call(BUILTIN_EXTENDABLE_MAP, stmt.parentName)) {
+        builtinParent = BUILTIN_EXTENDABLE_MAP[stmt.parentName];
+      } else if (traitRegistry.has(stmt.parentName)) {
+        throw new LanguageError(`'${stmt.parentName}' is a trait, not a class. Use 'can ${stmt.parentName}' instead of 'is a ${stmt.parentName}'.`, stmt.line, "Evaluator");
+      } else if (classRegistry.has(stmt.parentName)) {
+        parentClass = classRegistry.get(stmt.parentName)!;
+        // Guard against circular chain
+        let walk: ClassDef | null = parentClass;
+        while (walk) {
+          if (walk.name === stmt.name) {
+            throw new LanguageError(`Circular inheritance detected involving '${stmt.name}'.`, stmt.line, "Evaluator");
+          }
+          walk = walk.parentClass;
+        }
+      } else {
+        throw new LanguageError(`Parent class '${stmt.parentName}' is not defined.`, stmt.line, "Evaluator", "notFound");
+      }
+    }
+
+    const traits: TraitDef[] = [];
+    for (const tn of stmt.traitNames) {
+      const tr = traitRegistry.get(tn);
+      if (!tr) {
+        if (classRegistry.has(tn)) {
+          throw new LanguageError(`'${tn}' is a class, not a trait. Use 'is a ${tn}' instead of 'can ${tn}'.`, stmt.line, "Evaluator");
+        }
+        throw new LanguageError(`Trait '${tn}' is not defined.`, stmt.line, "Evaluator", "notFound");
+      }
+      traits.push(tr);
+    }
+
+    const ownFields = new Map<string, FieldDef>();
+    const ownMethods = new Map<string, MethodDef>();
+    const sharedDefs = new Map<string, FieldDef>();
+    const sharedValues = new Map<string, RuntimeValue>();
+    const sharedMethods = new Map<string, MethodDef>();
+    const ownMustHave: MustHaveDef[] = [];
+    const hooks: HookMap = {};
+
+    for (const m of stmt.members) {
+      if (m.kind === "field") {
+        const fn = m.fieldName!;
+        if (m.shared) {
+          sharedDefs.set(fn, { name: fn, defaultExpr: m.defaultExpr, hidden: Boolean(m.hidden), shared: true, line: m.line });
+          const val = m.defaultExpr ? await evalExpr(m.defaultExpr, scope) : { type: "nothing" as const, value: null, displayValue: "nothing" };
+          sharedValues.set(fn, cloneValue(val));
+        } else {
+          if (parentClass && parentClass.resolvedFields.has(fn)) {
+            throw new LanguageError(
+              `Class '${stmt.name}' cannot redeclare field '${fn}' because parent class '${parentClass.name}' already defines it.`,
+              m.line,
+              "Evaluator",
+            );
+          }
+          if (ownFields.has(fn)) {
+            throw new LanguageError(`Duplicate field '${fn}' in class '${stmt.name}'.`, m.line, "Evaluator");
+          }
+          ownFields.set(fn, { name: fn, defaultExpr: m.defaultExpr, hidden: Boolean(m.hidden), shared: false, line: m.line });
+        }
+      } else if (m.kind === "method") {
+        const md = methodDefFromAst(m);
+        if (md.shared) sharedMethods.set(md.name, md);
+        else ownMethods.set(md.name, md);
+      } else if (m.kind === "hook") {
+        hooks[m.hookName!] = methodDefFromAst(m);
+      } else if (m.kind === "mustHave") {
+        ownMustHave.push({ name: m.methodName!, paramCount: m.paramCount ?? 0, line: m.line });
+      }
+    }
+
+    // Build resolved field map & order (parent -> traits -> own)
+    const resolvedFields = new Map<string, FieldDef>();
+    const resolvedFieldOrder: string[] = [];
+    if (parentClass) {
+      for (const fname of parentClass.resolvedFieldOrder) {
+        resolvedFields.set(fname, parentClass.resolvedFields.get(fname)!);
+        resolvedFieldOrder.push(fname);
+      }
+    }
+    for (const tr of traits) {
+      for (const [fname, fdef] of tr.fields.entries()) {
+        if (!resolvedFields.has(fname) && !ownFields.has(fname)) {
+          resolvedFields.set(fname, fdef);
+          resolvedFieldOrder.push(fname);
+        }
+      }
+    }
+    for (const [fname, fdef] of ownFields.entries()) {
+      resolvedFields.set(fname, fdef);
+      resolvedFieldOrder.push(fname);
+    }
+
+    // Build resolved method map with conflict detection
+    const resolvedMethods = new Map<string, ResolvedMethod>();
+    if (parentClass) {
+      for (const [mn, rm] of parentClass.resolvedMethods.entries()) {
+        resolvedMethods.set(mn, rm);
+      }
+    }
+    // Check trait vs trait and trait vs parent conflicts unless overridden by class
+    const traitMethodProviders = new Map<string, TraitDef[]>();
+    for (const tr of traits) {
+      for (const mn of tr.methods.keys()) {
+        const arr = traitMethodProviders.get(mn) ?? [];
+        arr.push(tr);
+        traitMethodProviders.set(mn, arr);
+      }
+    }
+    for (const [mn, providers] of traitMethodProviders.entries()) {
+      if (ownMethods.has(mn)) continue;
+      if (providers.length > 1) {
+        const names = providers.map((t) => t.name).join(" and ");
+        throw new LanguageError(
+          `Method conflict in class '${stmt.name}': traits ${names} both define '${mn}'. Define '${mn}()' inside '${stmt.name}' to resolve the conflict.`,
+          stmt.line,
+          "Evaluator",
+        );
+      }
+      if (parentClass && parentClass.resolvedMethods.has(mn)) {
+        throw new LanguageError(
+          `Method conflict in class '${stmt.name}': parent '${parentClass.name}' and trait '${providers[0].name}' both define '${mn}'. Define '${mn}()' inside '${stmt.name}' to resolve the conflict.`,
+          stmt.line,
+          "Evaluator",
+        );
+      }
+      resolvedMethods.set(mn, { def: providers[0].methods.get(mn)!, ownerName: providers[0].name, isTrait: true });
+    }
+    for (const [mn, md] of ownMethods.entries()) {
+      resolvedMethods.set(mn, { def: md, ownerName: stmt.name, isTrait: false });
+    }
+
+    // Abstract / must have enforcement
+    const isAbstract = ownMustHave.length > 0;
+    const allMustHave: MustHaveDef[] = [];
+    if (parentClass) allMustHave.push(...parentClass.mustHave);
+    for (const tr of traits) allMustHave.push(...tr.mustHave);
+    allMustHave.push(...ownMustHave);
+
+    if (!isAbstract) {
+      for (const mh of allMustHave) {
+        const impl = resolvedMethods.get(mh.name);
+        if (!impl) {
+          throw new LanguageError(
+            `Class '${stmt.name}' must define required method '${mh.name}(${mh.paramCount === 0 ? "" : "..."})'.`,
+            stmt.line,
+            "Evaluator",
+          );
+        }
+        const implParamCount = impl.def.params.length;
+        if (implParamCount !== mh.paramCount) {
+          throw new LanguageError(
+            `Method '${mh.name}' in class '${stmt.name}' has ${implParamCount} parameter${implParamCount === 1 ? "" : "s"}, but 'must have' requires ${mh.paramCount}.`,
+            impl.def.line,
+            "Evaluator",
+          );
+        }
+      }
+    }
+
+    const cls: ClassDef = {
+      kind: "class",
+      name: stmt.name,
+      parentClass,
+      builtinParent,
+      traits,
+      ownFields,
+      ownMethods,
+      mustHave: allMustHave,
+      isAbstract,
+      sharedValues,
+      sharedDefs,
+      sharedMethods,
+      hooks,
+      resolvedFields,
+      resolvedMethods,
+      resolvedFieldOrder,
+      closureScope: scope,
+      line: stmt.line,
+      sourceFile: currentSourceFile,
+    };
+    classRegistry.set(stmt.name, cls);
+  }
+
+  async function evalNewObject(node: Extract<ExprNode, { type: "NEW_OBJECT" }>, scope: Scope): Promise<RuntimeValue> {
+    if (traitRegistry.has(node.className)) {
+      throw new LanguageError(`Cannot create an instance of trait '${node.className}'. Mix it into a class with 'can ${node.className}'.`, node.line, "Evaluator");
+    }
+    const cls = classRegistry.get(node.className);
+    if (!cls) {
+      const hint = didYouMean(node.className, classRegistry.keys());
+      throw new LanguageError(
+        `Class '${node.className}' is not defined${hint ? `, did you mean '${hint}'?` : "."}`,
+        node.line,
+        "Evaluator",
+        "notFound",
+      );
+    }
+    if (cls.isAbstract) {
+      throw new LanguageError(`Cannot create an instance of abstract class '${cls.name}'.`, node.line, "Evaluator");
+    }
+
+    const fields = new Map<string, RuntimeValue>();
+    for (const fname of cls.resolvedFieldOrder) {
+      const fdef = cls.resolvedFields.get(fname)!;
+      const val = fdef.defaultExpr ? await evalExpr(fdef.defaultExpr, cls.closureScope) : { type: "nothing" as const, value: null, displayValue: "nothing" };
+      fields.set(fname, cloneValue(val));
+    }
+
+    const obj: ObjectData = { classDef: cls, fields };
+    if (cls.builtinParent) {
+      obj.builtinBase = makeBuiltinDsa(cls.builtinParent, 10);
+    }
+
+    const { positional, named } = await resolveOopArgs(node.callArgs, node.args, scope, node.line);
+    const ctor = resolveHook(cls, "created");
+    if (ctor) {
+      await invokeMethodDef(ctor, cls, obj, positional, named, node.line, true);
+    } else {
+      // No constructor: fill public/declared fields in order
+      if (positional.length > cls.resolvedFieldOrder.length) {
+        throw new LanguageError(
+          `Class '${cls.name}' has ${cls.resolvedFieldOrder.length} field${cls.resolvedFieldOrder.length === 1 ? "" : "s"}, but got ${positional.length} value${positional.length === 1 ? "" : "s"}.`,
+          node.line,
+          "Evaluator",
+        );
+      }
+      for (let i = 0; i < positional.length; i++) {
+        obj.fields.set(cls.resolvedFieldOrder[i], cloneValue(positional[i]));
+      }
+      if (named) {
+        for (const [k, v] of named.entries()) {
+          if (!cls.resolvedFields.has(k)) {
+            const hint = didYouMean(k, cls.resolvedFields.keys());
+            throw new LanguageError(
+              `${cls.name} has no field '${k}'${hint ? `, did you mean '${hint}'?` : "."}`,
+              node.line,
+              "Evaluator",
+              "notFound",
+            );
+          }
+          obj.fields.set(k, cloneValue(v));
+        }
+      }
+    }
+
+    return {
+      type: "object",
+      value: obj,
+      displayValue: formatObjectDefault(obj, (v, ic, s) => formatRuntimeValue(v, ic, s)),
+    };
+  }
+
+  async function evalGetProp(target: RuntimeValue, propName: string, line: number): Promise<RuntimeValue> {
+    if (target.type === "class") {
+      const cls = target.value;
+      const owner = findSharedFieldOwner(cls, propName);
+      if (owner) {
+        const sdef = owner.sharedDefs.get(propName)!;
+        assertHiddenAccessible(propName, sdef.hidden, owner.name, line);
+        return cloneValue(owner.sharedValues.get(propName) ?? { type: "nothing", value: null, displayValue: "nothing" });
+      }
+      if (findSharedMethod(cls, propName)) {
+        throw new LanguageError(`'${propName}' is a shared method on '${cls.name}'. Call it as '${cls.name}.${propName}()' or 'ask ${cls.name} to ${propName}'.`, line, "Evaluator");
+      }
+      const hint = didYouMean(propName, [...cls.sharedDefs.keys(), ...cls.sharedMethods.keys()]);
+      throw new LanguageError(
+        `Class '${cls.name}' has no shared field '${propName}'${hint ? `, did you mean '${hint}'?` : "."}`,
+        line,
+        "Evaluator",
+        "notFound",
+      );
+    }
+    if (target.type === "nothing") {
+      throw new LanguageError(`Cannot read '${propName}' on nothing.`, line, "Evaluator", "type");
+    }
+    if (target.type !== "object") {
+      throw new LanguageError(`Dot and property access only work on objects and classes (got '${typeNameOf(target)}').`, line, "Evaluator", "type");
+    }
+    const obj = target.value;
+    const fdef = obj.classDef.resolvedFields.get(propName);
+    if (fdef) {
+      assertHiddenAccessible(propName, fdef.hidden, obj.classDef.name, line);
+      return obj.fields.get(propName) ?? { type: "nothing", value: null, displayValue: "nothing" };
+    }
+    const rm = obj.classDef.resolvedMethods.get(propName);
+    if (rm) {
+      assertHiddenAccessible(propName, rm.def.hidden, rm.ownerName, line);
+      const bm: BoundMethodData = { obj, resolved: rm };
+      return { type: "boundMethod", value: bm, displayValue: `<method ${obj.classDef.name}.${propName}>` };
+    }
+    const hint = didYouMean(propName, [...obj.classDef.resolvedFields.keys(), ...obj.classDef.resolvedMethods.keys()]);
+    throw new LanguageError(
+      `${obj.classDef.name} has no field '${propName}'${hint ? `, did you mean '${hint}'?` : "."}`,
+      line,
+      "Evaluator",
+      "notFound",
+    );
+  }
+
+  async function evalSetProp(
+    target: RuntimeValue,
+    propName: string,
+    newVal: RuntimeValue,
+    op: string | undefined,
+    line: number,
+  ): Promise<void> {
+    if (target.type === "class") {
+      const cls = target.value;
+      const owner = findSharedFieldOwner(cls, propName);
+      if (!owner) {
+        const hint = didYouMean(propName, cls.sharedDefs.keys());
+        throw new LanguageError(
+          `Class '${cls.name}' has no shared field '${propName}'${hint ? `, did you mean '${hint}'?` : "."}`,
+          line,
+          "Evaluator",
+          "notFound",
+        );
+      }
+      const sdef = owner.sharedDefs.get(propName)!;
+      assertHiddenAccessible(propName, sdef.hidden, owner.name, line);
+      const finalVal = op ? applyBinaryOp(op, owner.sharedValues.get(propName) ?? { type: "nothing", value: null, displayValue: "nothing" }, newVal, line) : newVal;
+      owner.sharedValues.set(propName, cloneValue(finalVal));
+      return;
+    }
+    if (target.type === "nothing") {
+      throw new LanguageError(`Cannot set '${propName}' on nothing.`, line, "Evaluator", "type");
+    }
+    if (target.type !== "object") {
+      throw new LanguageError(`Cannot set '${propName}' on a '${typeNameOf(target)}' value. Only objects and classes have fields.`, line, "Evaluator", "type");
+    }
+    const obj = target.value;
+    const fdef = obj.classDef.resolvedFields.get(propName);
+    if (!fdef) {
+      if (obj.classDef.resolvedMethods.has(propName)) {
+        throw new LanguageError(`'${propName}' is a method on '${obj.classDef.name}', not a field.`, line, "Evaluator");
+      }
+      const hint = didYouMean(propName, obj.classDef.resolvedFields.keys());
+      throw new LanguageError(
+        `${obj.classDef.name} has no field '${propName}'${hint ? `, did you mean '${hint}'?` : "."}`,
+        line,
+        "Evaluator",
+        "notFound",
+      );
+    }
+    assertHiddenAccessible(propName, fdef.hidden, obj.classDef.name, line);
+    const curVal = obj.fields.get(propName) ?? { type: "nothing", value: null, displayValue: "nothing" };
+    const finalVal = op ? applyBinaryOp(op, curVal, newVal, line) : newVal;
+    obj.fields.set(propName, cloneValue(finalVal));
+  }
+
+  async function evalAskCall(node: Extract<ExprNode, { type: "ASK_CALL" }>, scope: Scope): Promise<RuntimeValue> {
+    const target = await evalExpr(node.target, scope);
+    const { positional, named } = await resolveOopArgs(node.callArgs, node.args, scope, node.line);
+    if (target.type === "class") {
+      const sm = findSharedMethod(target.value, node.methodName);
+      if (!sm) {
+        const hint = didYouMean(node.methodName, target.value.sharedMethods.keys());
+        throw new LanguageError(
+          `Class '${target.value.name}' has no shared method '${node.methodName}'${hint ? `, did you mean '${hint}'?` : "."}`,
+          node.line,
+          "Evaluator",
+          "notFound",
+        );
+      }
+      assertHiddenAccessible(node.methodName, sm.def.hidden, sm.owner.name, node.line);
+      return invokeMethodDef(sm.def, sm.owner, null, positional, named, node.line, false);
+    }
+    if (target.type === "nothing") {
+      throw new LanguageError(`Cannot call method '${node.methodName}' on nothing.`, node.line, "Evaluator", "type");
+    }
+    if (target.type !== "object") {
+      throw new LanguageError(`Cannot call method '${node.methodName}' on a '${typeNameOf(target)}' value.`, node.line, "Evaluator", "type");
+    }
+    const obj = target.value;
+    const rm = obj.classDef.resolvedMethods.get(node.methodName);
+    if (!rm) {
+      if (obj.classDef.resolvedFields.has(node.methodName)) {
+        throw new LanguageError(
+          `'${node.methodName}' is a field on '${obj.classDef.name}', not a method. Read it with '${node.methodName} of [...]' or '.${node.methodName}'.`,
+          node.line,
+          "Evaluator",
+        );
+      }
+      const hint = didYouMean(node.methodName, obj.classDef.resolvedMethods.keys());
+      throw new LanguageError(
+        `${obj.classDef.name} has no method '${node.methodName}'${hint ? `, did you mean '${hint}'?` : "."}`,
+        node.line,
+        "Evaluator",
+        "notFound",
+      );
+    }
+    assertHiddenAccessible(node.methodName, rm.def.hidden, rm.ownerName, node.line);
+    return invokeMethodDef(rm.def, obj.classDef, obj, positional, named, node.line, false);
+  }
+
+  async function evalParentCall(node: Extract<ExprNode, { type: "PARENT_CALL" }>, scope: Scope): Promise<RuntimeValue> {
+    const active = activeObjectStack[activeObjectStack.length - 1];
+    if (!active || !active.cls || !active.obj) {
+      throw new LanguageError("'parent' can only be used inside a class method.", node.line, "Evaluator");
+    }
+    const { positional, named } = await resolveOopArgs(node.callArgs, node.args, scope, node.line);
+
+    if (node.methodName === "created") {
+      active.parentCreatedCalled = true;
+      if (!active.cls.parentClass) {
+        throw new LanguageError(`Class '${active.cls.name}' has no parent class.`, node.line, "Evaluator");
+      }
+      const pCtor = resolveHook(active.cls.parentClass, "created");
+      if (!pCtor) return { type: "nothing", value: null, displayValue: "nothing" };
+      return invokeMethodDef(pCtor, active.cls.parentClass, active.obj, positional, named, node.line, true);
+    }
+
+    if (active.cls.parentClass) {
+      const rm = active.cls.parentClass.resolvedMethods.get(node.methodName);
+      if (rm) {
+        return invokeMethodDef(rm.def, active.cls.parentClass, active.obj, positional, named, node.line, false);
+      }
+    }
+
+    // Extending a built-in DSA type (e.g. class SafeStack is a stack)
+    if (active.obj.builtinBase) {
+      const d = active.obj.builtinBase;
+      if (node.methodName === "push" && d.kind === "stack") {
+        if (positional.length !== 1) throw new LanguageError("parent push expects 1 argument.", node.line, "Evaluator");
+        d.items.push(cloneValue(positional[0]));
+        return { type: "nothing", value: null, displayValue: "nothing" };
+      }
+      if (node.methodName === "pop" && d.kind === "stack") {
+        if (d.items.length === 0) throw new LanguageError("Cannot pop from an empty stack.", node.line, "Evaluator");
+        return d.items.pop()!;
+      }
+      if (node.methodName === "enqueue" && d.kind === "queue") {
+        queueEnqueue(d, cloneValue(positional[0]));
+        return { type: "nothing", value: null, displayValue: "nothing" };
+      }
+      if (node.methodName === "dequeue" && d.kind === "queue") {
+        return queueDequeue(d, node.line);
+      }
+      if (node.methodName === "clear") {
+        dsaClear(d);
+        return { type: "nothing", value: null, displayValue: "nothing" };
+      }
+    }
+
+    throw new LanguageError(`Parent of '${active.cls.name}' has no method '${node.methodName}'.`, node.line, "Evaluator", "notFound");
+  }
+
+  async function evalTraitCall(node: Extract<ExprNode, { type: "TRAIT_CALL" }>, scope: Scope): Promise<RuntimeValue> {
+    const active = activeObjectStack[activeObjectStack.length - 1];
+    if (!active || !active.cls || !active.obj) {
+      throw new LanguageError(`'${node.traitName} ${node.methodName}()' can only be used inside a class method.`, node.line, "Evaluator");
+    }
+    const tr = active.cls.traits.find((t) => t.name === node.traitName) ?? traitRegistry.get(node.traitName);
+    if (!tr || !classHasTrait(active.cls, node.traitName)) {
+      throw new LanguageError(`Class '${active.cls.name}' does not use trait '${node.traitName}'.`, node.line, "Evaluator");
+    }
+    const md = tr.methods.get(node.methodName);
+    if (!md) {
+      throw new LanguageError(`Trait '${node.traitName}' has no method '${node.methodName}'.`, node.line, "Evaluator", "notFound");
+    }
+    const { positional, named } = await resolveOopArgs(node.callArgs, node.args, scope, node.line);
+    return invokeMethodDef(md, active.cls, active.obj, positional, named, node.line, false);
   }
 
   function makeInclusiveRange(startVal: RuntimeValue, endVal: RuntimeValue, line: number): RuntimeValue {
@@ -1174,6 +2195,24 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
 
       case "LENGTH_OF": {
         const v = await evalExpr(node.target, scope);
+        if (v.type === "object") {
+          const hr = await invokeObjectHook(v.value, "length", [], node.line);
+          if (hr.found) {
+            if (!isNumeric(hr.value)) {
+              throw new LanguageError(
+                `'when length()' hook on '${v.value.classDef.name}' must return a number, got '${typeNameOf(hr.value)}'.`,
+                hr.hookLine,
+                "Evaluator",
+                "type",
+              );
+            }
+            return hr.value;
+          }
+          if (v.value.builtinBase) {
+            const len = dsaLength(v.value.builtinBase);
+            return { type: "int", value: len, displayValue: String(len) };
+          }
+        }
         return callSimpleBuiltin("len", [v], node.line)!;
       }
       case "SUM_OF": {
@@ -1239,12 +2278,33 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
       case "SORTED_COPY": {
         const v = await evalExpr(node.target, scope);
         if (v.type !== "list" && v.type !== "set") throw new LanguageError(`'sorted' requires a list or set (got '${v.type}').`, node.line, "Evaluator");
+        const desc = Boolean(node.descending);
+        if (v.value.some((it) => it.type === "object")) {
+          const mergeSort = async (xs: RuntimeValue[]): Promise<RuntimeValue[]> => {
+            if (xs.length <= 1) return xs;
+            const mid = Math.floor(xs.length / 2);
+            const left = await mergeSort(xs.slice(0, mid));
+            const right = await mergeSort(xs.slice(mid));
+            const out: RuntimeValue[] = [];
+            let i = 0; let j = 0;
+            while (i < left.length && j < right.length) {
+              const lt = await compareWithHooks("<=", left[i], right[j], node.line);
+              if (desc ? !lt : lt) out.push(left[i++]);
+              else out.push(right[j++]);
+            }
+            while (i < left.length) out.push(left[i++]);
+            while (j < right.length) out.push(right[j++]);
+            return out;
+          };
+          const sortedItems = await mergeSort(v.value.map(cloneValue));
+          return { type: "list", value: sortedItems, displayValue: formatRuntimeValue({ type: "list", value: sortedItems }) };
+        }
         const copiedList: Extract<RuntimeValue, { type: "list" }> = {
           type: "list",
           value: v.value.map(cloneValue),
           displayValue: "",
         };
-        sortListInPlace(copiedList, node.line, Boolean(node.descending));
+        sortListInPlace(copiedList, node.line, desc);
         copiedList.displayValue = formatRuntimeValue(copiedList);
         return copiedList;
       }
@@ -1580,8 +2640,11 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         return callSimpleBuiltin("randint", [await evalExpr(node.start, scope), await evalExpr(node.end, scope)], node.line)!;
       case "RAND_NUM_FROM":
         return callSimpleBuiltin("random", [await evalExpr(node.start, scope), await evalExpr(node.end, scope)], node.line)!;
-      case "CONVERT_AS":
-        return convertByKind(await evalExpr(node.valueNode, scope), node.kind, node.line, false);
+      case "CONVERT_AS": {
+        const v = await evalExpr(node.valueNode, scope);
+        if (node.kind === "text") return asTextWithHook(v, node.line);
+        return convertByKind(v, node.kind, node.line, false);
+      }
       case "ROUND_TO": {
         const val = await evalExpr(node.valueNode, scope);
         const places = await evalExpr(node.placesNode, scope);
@@ -1683,7 +2746,8 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
 
       case "EMPTY_CHECK": {
         const t = await evalExpr(node.target, scope);
-        if (t.type === "dsa") return BOOL_MODE.make(dsaLength(t.value) === 0);
+        const dsa = unwrapDsa(t);
+        if (dsa) return BOOL_MODE.make(dsaLength(dsa) === 0);
         if (t.type !== "list" && t.type !== "str" && t.type !== "set" && t.type !== "dict") {
           throw new LanguageError(`'empty' requires a list, set, dictionary, string, or data structure (got '${t.type}').`, node.line, "Evaluator");
         }
@@ -1813,9 +2877,9 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
               throw new LanguageError(`Two loop variables '${b.varName}, ${b.valueVarName}' require a dictionary.`, node.line, "Evaluator");
             }
             iterData.push(val.value.map((item) => ({ key: item })));
-          } else if (val.type === "dsa") {
+          } else if (unwrapDsa(val)) {
             if (b.valueVarName) throw new LanguageError(`Two loop variables '${b.varName}, ${b.valueVarName}' require a dictionary.`, node.line, "Evaluator");
-            const d = val.value;
+            const d = unwrapDsa(val)!;
             let items: RuntimeValue[];
             if (d.kind === "stack") items = d.items;
             else if (d.kind === "queue") items = queueToArray(d);
@@ -1826,6 +2890,28 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
             else if (d.kind === "graph" || d.kind === "directedGraph") items = Array.from(d.nodeValues.values());
             else if (d.kind === "trie") items = trieWordsWithPrefix(d, "").map((w) => ({ type: "str", value: w, displayValue: w }));
             else throw new LanguageError("Cannot iterate over union-find groups.", node.line, "Evaluator");
+            iterData.push(items.map((item) => ({ key: item })));
+          } else if (val.type === "object") {
+            const hr = await invokeObjectHook(val.value, "each", [], node.line);
+            if (!hr.found) {
+              throw new LanguageError(`Cannot loop over '${val.value.classDef.name}'. Define 'when each()' on '${val.value.classDef.name}'.`, node.line, "Evaluator");
+            }
+            const items: RuntimeValue[] = [];
+            if (hr.value.type === "list") items.push(...hr.value.value);
+            else if (hr.value.type === "generator") {
+              while (true) {
+                const st = await hr.value.value.pullNext();
+                if (st.done) break;
+                items.push(st.value);
+              }
+            } else {
+              throw new LanguageError(
+                `'when each()' hook on '${val.value.classDef.name}' must return a list or generator, got '${typeNameOf(hr.value)}'.`,
+                hr.hookLine,
+                "Evaluator",
+                "type",
+              );
+            }
             iterData.push(items.map((item) => ({ key: item })));
           } else if (val.type === "str") {
             if (b.valueVarName) {
@@ -2013,9 +3099,10 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
       case "TABLE_FROM": {
         const listVal = await evalExpr(node.listNode, scope);
         if (listVal.type !== "list") {
-          throw new LanguageError(`'table from [list]' requires a list of dictionaries (got '${listVal.type}').`, node.line, "Evaluator", "type");
+          throw new LanguageError(`'table from [list]' requires a list of dictionaries or objects (got '${listVal.type}').`, node.line, "Evaluator", "type");
         }
-        return makeTableValue(tableFromDictList(listVal.value, node.line));
+        const normalized = listVal.value.map((item) => (item.type === "object" ? objectToPublicDict(item.value, node.line) : item));
+        return makeTableValue(tableFromDictList(normalized, node.line));
       }
       case "TABLE_WITH_COLS": {
         const cols: string[] = [];
@@ -2478,13 +3565,26 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
       }
       case "TO_JSON": {
         const v = await evalExpr(node.target, scope);
-        const toJs = (val: RuntimeValue): unknown => {
+        const toJs = (val: RuntimeValue, seen = new Set<object>()): unknown => {
           if (val.type === "nothing") return null;
           if (val.type === "int" || val.type === "float" || val.type === "str" || val.type === "bool") return val.value;
-          if (val.type === "list" || val.type === "set") return val.value.map(toJs);
+          if (val.type === "list" || val.type === "set") return val.value.map((x) => toJs(x, seen));
           if (val.type === "dict") {
             const obj: Record<string, unknown> = {};
-            for (const e of val.value) obj[String(e.key.value)] = toJs(e.value);
+            for (const e of val.value) obj[String(e.key.value)] = toJs(e.value, seen);
+            return obj;
+          }
+          if (val.type === "object") {
+            if (seen.has(val.value)) return "<cycle>";
+            seen.add(val.value);
+            const obj: Record<string, unknown> = {};
+            for (const fname of val.value.classDef.resolvedFieldOrder) {
+              const def = val.value.classDef.resolvedFields.get(fname);
+              if (def?.hidden) continue;
+              const fv = val.value.fields.get(fname);
+              if (fv) obj[fname] = toJs(fv, seen);
+            }
+            seen.delete(val.value);
             return obj;
           }
           return formatRuntimeValue(val, false);
@@ -2540,8 +3640,8 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
       }
       case "DSA_POP": {
         const t = await evalExpr(node.target, scope);
-        if (t.type !== "dsa") throw new LanguageError(`Expected a data structure (got '${t.type}').`, node.line, "Evaluator");
-        const d = t.value;
+        const d = unwrapDsa(t);
+        if (!d) throw new LanguageError(`Expected a data structure (got '${typeNameOf(t)}').`, node.line, "Evaluator");
         if (node.op === "popStack" && d.kind === "stack") {
           if (d.items.length === 0) throw new LanguageError("Cannot pop from an empty stack.", node.line, "Evaluator");
           return d.items.pop()!;
@@ -2554,8 +3654,8 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
       }
       case "DSA_PEEK": {
         const t = await evalExpr(node.target, scope);
-        if (t.type !== "dsa") throw new LanguageError(`Expected a data structure (got '${t.type}').`, node.line, "Evaluator");
-        const d = t.value;
+        const d = unwrapDsa(t);
+        if (!d) throw new LanguageError(`Expected a data structure (got '${typeNameOf(t)}').`, node.line, "Evaluator");
         if (node.op === "topStack" && d.kind === "stack") {
           if (d.items.length === 0) throw new LanguageError("Stack is empty.", node.line, "Evaluator");
           return cloneValue(d.items[d.items.length - 1]);
@@ -2941,15 +4041,65 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         return scheduleTimer("every", sec.value, node.body, scope, node.untilNode, node.line);
       }
 
+      // --- Phase v19: OOP expressions ---
+      case "NEW_OBJECT":
+        return evalNewObject(node, scope);
+      case "MY_REF": {
+        const { obj } = getActiveMyObject("my", node.line);
+        if (!node.fieldName) {
+          return { type: "object", value: obj, displayValue: formatObjectDefault(obj, (v, ic, s) => formatRuntimeValue(v, ic, s)) };
+        }
+        return evalGetProp({ type: "object", value: obj, displayValue: "" }, node.fieldName, node.line);
+      }
+      case "GET_PROP": {
+        const targetVal = await evalExpr(node.target, scope);
+        return evalGetProp(targetVal, node.propName, node.line);
+      }
+      case "ASK_CALL":
+        return evalAskCall(node, scope);
+      case "PARENT_CALL":
+        return evalParentCall(node, scope);
+      case "TRAIT_CALL":
+        return evalTraitCall(node, scope);
+      case "FIELDS_OF": {
+        const targetVal = await evalExpr(node.target, scope);
+        if (targetVal.type !== "object") {
+          throw new LanguageError(`'fields of' requires an object (got '${typeNameOf(targetVal)}').`, node.line, "Evaluator", "type");
+        }
+        return objectToPublicDict(targetVal.value, node.line);
+      }
+      case "IS_A_CHECK": {
+        const targetVal = await evalExpr(node.target, scope);
+        let ok = false;
+        if (node.typeName === "object") {
+          ok = targetVal.type === "object";
+        } else if (targetVal.type === "object") {
+          ok =
+            isSubclassOf(targetVal.value.classDef, node.typeName) ||
+            classHasTrait(targetVal.value.classDef, node.typeName) ||
+            Boolean(targetVal.value.builtinBase && (BUILTIN_EXTENDABLE_MAP[node.typeName] === targetVal.value.builtinBase.kind || node.typeName === targetVal.value.builtinBase.kind));
+        } else {
+          ok = matchesDeclaredType(targetVal, node.typeName);
+        }
+        return BOOL_MODE.make(node.negated ? !ok : ok);
+      }
+      case "CAN_TRAIT_CHECK": {
+        const targetVal = await evalExpr(node.target, scope);
+        const ok = targetVal.type === "object" && classHasTrait(targetVal.value.classDef, node.traitName);
+        return BOOL_MODE.make(ok);
+      }
+
       case "VAR_REF": {
         const found = resolveLookupScope(scope, node.name);
-        if (!found) {
-          let hint = "";
-          if (node.name === "true") hint = " Did you mean 'True'? Booleans are capitalized.";
-          if (node.name === "false") hint = " Did you mean 'False'? Booleans are capitalized.";
-          throw new LanguageError(`Variable '${node.name}' does not exist yet.${hint}`, node.line, "Evaluator");
-        }
-        return cellToRuntimeValue(found);
+        if (found) return cellToRuntimeValue(found);
+        const cls = classRegistry.get(node.name);
+        if (cls) return { type: "class", value: cls, displayValue: `<class ${cls.name}>` };
+        const tr = traitRegistry.get(node.name);
+        if (tr) return { type: "trait", value: tr, displayValue: `<trait ${tr.name}>` };
+        let hint = "";
+        if (node.name === "true") hint = " Did you mean 'True'? Booleans are capitalized.";
+        if (node.name === "false") hint = " Did you mean 'False'? Booleans are capitalized.";
+        throw new LanguageError(`Variable '${node.name}' does not exist yet.${hint}`, node.line, "Evaluator");
       }
 
       case "UNARY_NEG": {
@@ -2969,32 +4119,54 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
       }
 
       case "UNARY_NOT":
-        return BOOL_MODE.make(!BOOL_MODE.isTruthy(await evalExpr(node.operand, scope)));
+        return BOOL_MODE.make(!(await evalTruthy(await evalExpr(node.operand, scope), node.line)));
 
       case "LOGIC_OP": {
-        const leftTruth = BOOL_MODE.isTruthy(await evalExpr(node.left, scope));
-        if (node.op === "and") return leftTruth ? BOOL_MODE.make(BOOL_MODE.isTruthy(await evalExpr(node.right, scope))) : BOOL_MODE.make(false);
-        if (node.op === "or") return leftTruth ? BOOL_MODE.make(true) : BOOL_MODE.make(BOOL_MODE.isTruthy(await evalExpr(node.right, scope)));
-        if (node.op === "nand") return !leftTruth ? BOOL_MODE.make(true) : BOOL_MODE.make(!BOOL_MODE.isTruthy(await evalExpr(node.right, scope)));
-        if (node.op === "nor") return leftTruth ? BOOL_MODE.make(false) : BOOL_MODE.make(!BOOL_MODE.isTruthy(await evalExpr(node.right, scope)));
-        const rightTruth = BOOL_MODE.isTruthy(await evalExpr(node.right, scope));
+        const leftTruth = await evalTruthy(await evalExpr(node.left, scope), node.line);
+        if (node.op === "and") return leftTruth ? BOOL_MODE.make(await evalTruthy(await evalExpr(node.right, scope), node.line)) : BOOL_MODE.make(false);
+        if (node.op === "or") return leftTruth ? BOOL_MODE.make(true) : BOOL_MODE.make(await evalTruthy(await evalExpr(node.right, scope), node.line));
+        if (node.op === "nand") return !leftTruth ? BOOL_MODE.make(true) : BOOL_MODE.make(!(await evalTruthy(await evalExpr(node.right, scope), node.line)));
+        if (node.op === "nor") return leftTruth ? BOOL_MODE.make(false) : BOOL_MODE.make(!(await evalTruthy(await evalExpr(node.right, scope), node.line)));
+        const rightTruth = await evalTruthy(await evalExpr(node.right, scope), node.line);
         if (node.op === "xor") return BOOL_MODE.make(leftTruth !== rightTruth);
         return BOOL_MODE.make(leftTruth === rightTruth);
       }
 
       case "BITWISE_OP":
       case "SHIFT_OP":
-      case "BINARY_OP":
         return applyBinaryOp(node.op, await evalExpr(node.left, scope), await evalExpr(node.right, scope), node.line);
 
+      case "BINARY_OP": {
+        const leftVal = await evalExpr(node.left, scope);
+        const rightVal = await evalExpr(node.right, scope);
+        if (leftVal.type === "object") {
+          const hookKey: keyof HookMap | null =
+            node.op === "+" ? "addedTo"
+            : node.op === "-" ? "subtractedBy"
+            : node.op === "*" ? "multipliedBy"
+            : node.op === "/" ? "dividedBy"
+            : null;
+          if (hookKey) {
+            const hr = await invokeObjectHook(leftVal.value, hookKey, [rightVal], node.line);
+            if (hr.found) return hr.value;
+            throw new LanguageError(
+              `Cannot use '${node.op}' on '${leftVal.value.classDef.name}'. Define the matching operator hook on '${leftVal.value.classDef.name}'.`,
+              node.line,
+              "Evaluator",
+            );
+          }
+        }
+        return applyBinaryOp(node.op, leftVal, rightVal, node.line);
+      }
+
       case "COMPARE":
-        return BOOL_MODE.make(comparePair(node.op, await evalExpr(node.left, scope), await evalExpr(node.right, scope), node.line));
+        return BOOL_MODE.make(await compareWithHooks(node.op, await evalExpr(node.left, scope), await evalExpr(node.right, scope), node.line));
 
       case "COMPARE_CHAIN": {
         let prev = await evalExpr(node.operands[0], scope);
         for (let i = 0; i < node.ops.length; i++) {
           const curr = await evalExpr(node.operands[i + 1], scope);
-          if (!comparePair(node.ops[i], prev, curr, node.line)) return BOOL_MODE.make(false);
+          if (!(await compareWithHooks(node.ops[i], prev, curr, node.line))) return BOOL_MODE.make(false);
           prev = curr;
         }
         return BOOL_MODE.make(true);
@@ -3009,7 +4181,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
 
         if (name === "print") {
           const parts: string[] = [];
-          for (const a of node.args) parts.push(formatRuntimeValue(await evalExpr(a, scope), false));
+          for (const a of node.args) parts.push(await formatValueForOutput(await evalExpr(a, scope), node.line));
           emitOutput(parts.join(" "), node.line);
           return BOOL_MODE.make(true);
         }
@@ -3029,7 +4201,9 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           if (node.args[0].type === "GET") {
             return runGet(node.args[0], scope, name === "bool" ? convertInputToBool : converter, !inInputUntil);
           }
-          return converter(await evalExpr(node.args[0], scope), node.line);
+          const argV = await evalExpr(node.args[0], scope);
+          if (name === "str") return asTextWithHook(argV, node.line);
+          return converter(argV, node.line);
         }
 
         const simpleNames = new Set(["len", "append", "sort", "reverse", "sum", "avg", "range", "randint", "random", "min", "max", "abs"]);
@@ -3042,6 +4216,11 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
 
         if (node.callee) {
           const calleeVal = await evalExpr(node.callee, scope);
+          if (calleeVal.type === "boundMethod") {
+            const { positional, named } = await resolveCallArguments(node, scope);
+            const bm = calleeVal.value;
+            return invokeMethodDef(bm.resolved.def, bm.obj.classDef, bm.obj, positional, named, node.line, false);
+          }
           if (calleeVal.type !== "function") {
             throw new LanguageError(`Cannot call a '${typeNameOf(calleeVal)}' value like a function.`, node.line, "Evaluator", "type");
           }
@@ -3050,6 +4229,11 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         }
 
         const varCell = resolveLookupScope(scope, name);
+        if (varCell && varCell.type === "boundMethod") {
+          const { positional, named } = await resolveCallArguments(node, scope);
+          const bm = varCell.value as BoundMethodData;
+          return invokeMethodDef(bm.resolved.def, bm.obj.classDef, bm.obj, positional, named, node.line, false);
+        }
         if (varCell && varCell.type === "function") {
           const { positional, named } = await resolveCallArguments(node, scope);
           return invokeFunctionValue({ type: "function", value: varCell.value as FunctionValueData, displayValue: varCell.displayValue }, positional, named, node.line);
@@ -3080,7 +4264,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
       await tick();
 
       if (onStep && !isImport && (stmt.type === "BREAKPOINT" || breakpointSet.has(stmt.line) || breakpointSet.size === 0)) {
-        await onStep({ line: stmt.line, variables: snapshotGlobals(), functions: snapshotFunctions(), callStack: [...callStack] });
+        await onStep({ line: stmt.line, variables: snapshotGlobals(), functions: snapshotFunctions(), callStack: [...callStack], myObject: snapshotMyObject() });
         if (shouldStop()) throw new StoppedError();
       }
 
@@ -3089,6 +4273,50 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
 
       try {
       switch (stmt.type) {
+        // --- Phase v19: OOP statements ---
+        case "CLASS_DEF":
+          await evalClassDef(stmt, scope);
+          break;
+        case "TRAIT_DEF":
+          await evalTraitDef(stmt);
+          break;
+        case "SET_PROP": {
+          const targetVal = await evalExpr(stmt.target, scope);
+          const rightVal = await evalExpr(stmt.valueNode, scope);
+          await evalSetProp(targetVal, stmt.propName, rightVal, stmt.op, stmt.line);
+          break;
+        }
+        case "MY_SET": {
+          const { obj } = getActiveMyObject("my", stmt.line);
+          const rightVal = await evalExpr(stmt.valueNode, scope);
+          await evalSetProp({ type: "object", value: obj, displayValue: "" }, stmt.fieldName, rightVal, stmt.op, stmt.line);
+          break;
+        }
+        case "MY_INC_DEC": {
+          const { obj } = getActiveMyObject("my", stmt.line);
+          const curVal = await evalGetProp({ type: "object", value: obj, displayValue: "" }, stmt.fieldName, stmt.line);
+          if (!isNumeric(curVal)) throw new LanguageError(`Cannot use '${stmt.op}' on a '${typeNameOf(curVal)}' value.`, stmt.line, "Evaluator");
+          const nextVal = curVal.value + (stmt.op === "++" ? 1 : -1);
+          await evalSetProp({ type: "object", value: obj, displayValue: "" }, stmt.fieldName, { type: curVal.type, value: nextVal, displayValue: formatDisplayValue(curVal.type, nextVal) }, undefined, stmt.line);
+          break;
+        }
+        case "PROP_INC_DEC": {
+          const targetVal = await evalExpr(stmt.target, scope);
+          const curVal = await evalGetProp(targetVal, stmt.propName, stmt.line);
+          if (!isNumeric(curVal)) throw new LanguageError(`Cannot use '${stmt.op}' on a '${typeNameOf(curVal)}' value.`, stmt.line, "Evaluator");
+          const nextVal = curVal.value + (stmt.op === "++" ? 1 : -1);
+          await evalSetProp(targetVal, stmt.propName, { type: curVal.type, value: nextVal, displayValue: formatDisplayValue(curVal.type, nextVal) }, undefined, stmt.line);
+          break;
+        }
+        case "ASK_STMT":
+          await evalAskCall(stmt.call, scope);
+          break;
+        case "PARENT_CALL_STMT":
+          await evalParentCall(stmt.call, scope);
+          break;
+        case "TRAIT_CALL_STMT":
+          await evalTraitCall(stmt.call, scope);
+          break;
         case "IMPORT":
           await loadAndRunImport(stmt.target, stmt.line, stmt.onlyNames);
           break;
@@ -3268,7 +4496,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           setupBody = stmt.body;
           break;
         case "ASSERT_STMT": {
-          const ok = BOOL_MODE.isTruthy(await evalExpr(stmt.condition, scope));
+          const ok = await evalTruthy(await evalExpr(stmt.condition, scope), stmt.line);
           if (!ok) {
             const msg = stmt.messageNode ? formatRuntimeValue(await evalExpr(stmt.messageNode, scope), false) : "Assertion failed";
             throw new LanguageError(msg, stmt.line, "Evaluator", "assertion");
@@ -3295,10 +4523,28 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
             }
             break;
           }
+          if (stmt.mode === "beA") {
+            const actual = await evalExpr(stmt.actualNode, scope);
+            const tn = stmt.typeName!;
+            let ok = false;
+            if (tn === "object") ok = actual.type === "object";
+            else if (actual.type === "object") {
+              ok =
+                isSubclassOf(actual.value.classDef, tn) ||
+                classHasTrait(actual.value.classDef, tn) ||
+                Boolean(actual.value.builtinBase && (BUILTIN_EXTENDABLE_MAP[tn] === actual.value.builtinBase.kind || tn === actual.value.builtinBase.kind));
+            } else {
+              ok = matchesDeclaredType(actual, tn);
+            }
+            if (!ok) {
+              throw new LanguageError(`Expected ${typeNameOf(actual)} to be a ${tn}.`, stmt.line, "Evaluator", "assertion");
+            }
+            break;
+          }
           const actual = await evalExpr(stmt.actualNode, scope);
           const expected = await evalExpr(stmt.expectedNode!, scope);
           if (stmt.mode === "equal") {
-            if (!valuesEqual(actual, expected)) {
+            if (!(await compareWithHooks("==", actual, expected, stmt.line))) {
               throw new LanguageError(`Expected ${formatRuntimeValue(expected, true)}, but got ${formatRuntimeValue(actual, true)}.`, stmt.line, "Evaluator", "assertion");
             }
           } else if (stmt.mode === "close") {
@@ -3310,7 +4556,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
               throw new LanguageError(`Expected ${actual.value} to be within ${within.value} of ${expected.value}.`, stmt.line, "Evaluator", "assertion");
             }
           } else if (stmt.mode === "contain") {
-            if (!comparePair("in", expected, actual, stmt.line)) {
+            if (!(await compareWithHooks("in", expected, actual, stmt.line))) {
               throw new LanguageError(`Expected ${formatRuntimeValue(actual, true)} to contain ${formatRuntimeValue(expected, true)}.`, stmt.line, "Evaluator", "assertion");
             }
           }
@@ -3400,9 +4646,15 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           writeVariable(scope, stmt.name, await evalExpr(stmt.valueNode, scope), { isConstant: true, line: stmt.line });
           break;
 
-        case "DECLARE_TYPED":
-          writeVariable(scope, stmt.name, await evalExpr(stmt.valueNode, scope), { declaredType: stmt.declaredType, line: stmt.line });
+        case "DECLARE_TYPED": {
+          const val = await evalExpr(stmt.valueNode, scope);
+          if (stmt.allowNothing && val.type === "nothing") {
+            writeVariable(scope, stmt.name, val, { line: stmt.line });
+          } else {
+            writeVariable(scope, stmt.name, val, { declaredType: stmt.declaredType, line: stmt.line });
+          }
           break;
+        }
 
         case "ENUM_DECL": {
           const namesList: RuntimeValue[] = [];
@@ -3547,11 +4799,14 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           if (t.type !== "list") throw new LanguageError(`'sort [list]' requires a list or table (got '${t.type}'). Use 'sorted [s]' to get a sorted list from a set.`, stmt.line, "Evaluator");
           if (stmt.keyFnNode) {
             const keyFn = await evalExpr(stmt.keyFnNode, scope);
-            if (keyFn.type !== "function") throw new LanguageError(`'sort [list] by [fn]' requires a function (got '${typeNameOf(keyFn)}').`, stmt.line, "Evaluator", "type");
+            if (keyFn.type !== "function" && keyFn.type !== "boundMethod") throw new LanguageError(`'sort [list] by [fn]' requires a function (got '${typeNameOf(keyFn)}').`, stmt.line, "Evaluator", "type");
             const keyed: Array<{ item: RuntimeValue; key: RuntimeValue }> = [];
             for (const item of t.value) {
               await tick();
-              keyed.push({ item, key: await invokeFunctionValue(keyFn, [cloneValue(item)], null, stmt.line) });
+              const k = keyFn.type === "boundMethod"
+                ? await invokeMethodDef(keyFn.value.resolved.def, keyFn.value.obj.classDef, keyFn.value.obj, [cloneValue(item)], null, stmt.line, false)
+                : await invokeFunctionValue(keyFn, [cloneValue(item)], null, stmt.line);
+              keyed.push({ item, key: k });
             }
             const desc = Boolean(stmt.descending);
             keyed.sort((a, b) => {
@@ -3561,6 +4816,29 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
               return desc ? -cmp : cmp;
             });
             const sortedItems = keyed.map((k) => k.item);
+            t.value.length = 0;
+            for (const si of sortedItems) t.value.push(si);
+          } else if (t.value.some((it) => it.type === "object")) {
+            const desc = Boolean(stmt.descending);
+            const arr = [...t.value];
+            // Simple stable merge sort using async comparedTo hook
+            const mergeSort = async (xs: RuntimeValue[]): Promise<RuntimeValue[]> => {
+              if (xs.length <= 1) return xs;
+              const mid = Math.floor(xs.length / 2);
+              const left = await mergeSort(xs.slice(0, mid));
+              const right = await mergeSort(xs.slice(mid));
+              const out: RuntimeValue[] = [];
+              let i = 0; let j = 0;
+              while (i < left.length && j < right.length) {
+                const lt = await compareWithHooks("<=", left[i], right[j], stmt.line);
+                if (desc ? !lt : lt) out.push(left[i++]);
+                else out.push(right[j++]);
+              }
+              while (i < left.length) out.push(left[i++]);
+              while (j < right.length) out.push(right[j++]);
+              return out;
+            };
+            const sortedItems = await mergeSort(arr);
             t.value.length = 0;
             for (const si of sortedItems) t.value.push(si);
           } else {
@@ -3869,8 +5147,8 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         case "DSA_PUSH": {
           const val = await evalExpr(stmt.valueNode, scope);
           const t = await evalExpr(stmt.target, scope);
-          if (t.type !== "dsa") throw new LanguageError(`Expected a data structure (got '${t.type}').`, stmt.line, "Evaluator");
-          const d = t.value;
+          const d = unwrapDsa(t);
+          if (!d) throw new LanguageError(`Expected a data structure (got '${typeNameOf(t)}').`, stmt.line, "Evaluator");
           if (stmt.op === "pushStack" && d.kind === "stack") d.items.push(cloneValue(val));
           else if (stmt.op === "enqueue" && d.kind === "queue") queueEnqueue(d, cloneValue(val));
           else if (stmt.op === "pushFront" && d.kind === "deque") dequePushFront(d, cloneValue(val));
@@ -3931,8 +5209,8 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
             break;
           }
 
-          if (targetVal.type === "dsa") {
-            const d = targetVal.value;
+          if (unwrapDsa(targetVal)) {
+            const d = unwrapDsa(targetVal)!;
             const val = await evalExpr(stmt.valueNode, scope);
             if (d.kind === "minHeap" || d.kind === "maxHeap") {
               if (!isNumeric(val)) throw new LanguageError("Heap items added without 'with priority' must be numbers.", stmt.line, "Evaluator");
@@ -3988,8 +5266,8 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         case "REMOVE_FROM": {
           const targetVal = await evalExpr(stmt.target, scope);
 
-          if (targetVal.type === "dsa") {
-            const d = targetVal.value;
+          if (unwrapDsa(targetVal)) {
+            const d = unwrapDsa(targetVal)!;
             if (d.kind === "linkedList" && stmt.mode === "at") {
               const pos = Number((await evalExpr(stmt.indexNode!, scope)).value);
               linkedListRemoveAt(d, pos, stmt.line);
@@ -4079,8 +5357,8 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           } else if (targetVal.type === "list") {
             const idx = resolveIndex(targetVal.value.length, idxVal, "list", stmt.line);
             targetVal.value[idx] = cloneValue(newVal);
-          } else if (targetVal.type === "dsa") {
-            dsaClear(targetVal.value);
+          } else if (unwrapDsa(targetVal)) {
+            dsaClear(unwrapDsa(targetVal)!);
           } else if (targetVal.type === "str") {
             const idx = resolveIndex(targetVal.value.length, idxVal, "string", stmt.line);
             const updated = targetVal.value.slice(0, idx) + formatRuntimeValue(newVal, false) + targetVal.value.slice(idx + 1);
@@ -4139,8 +5417,8 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
             targetVal.keys.clear();
           } else if (targetVal.type === "dict") {
             targetVal.value.length = 0;
-          } else if (targetVal.type === "dsa") {
-            dsaClear(targetVal.value);
+          } else if (unwrapDsa(targetVal)) {
+            dsaClear(unwrapDsa(targetVal)!);
           } else if (targetVal.type === "str") {
             await writeTargetValue(stmt.target, scope, { type: "str", value: "", displayValue: "" });
           } else {
@@ -4215,7 +5493,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           let lineText = "";
           for (const part of stmt.parts) {
             if (part.kind === "text") lineText += part.value;
-            else lineText += formatRuntimeValue(await evalExpr(part.node, scope), false);
+            else lineText += await formatValueForOutput(await evalExpr(part.node, scope), stmt.line);
           }
           emitOutput(lineText, stmt.line, !stmt.noNewline);
           break;
@@ -4265,7 +5543,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         case "IF": {
           let ranBranch = false;
           for (const branch of stmt.branches) {
-            if (BOOL_MODE.isTruthy(await evalExpr(branch.condition, scope))) {
+            if (await evalTruthy(await evalExpr(branch.condition, scope), stmt.line)) {
               ranBranch = true;
               pendingSignal = await execBlock(branch.body, scope, isImport);
               break;
@@ -4278,7 +5556,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         }
 
         case "WHILE": {
-          while (BOOL_MODE.isTruthy(await evalExpr(stmt.condition, scope))) {
+          while (await evalTruthy(await evalExpr(stmt.condition, scope), stmt.line)) {
             await tick();
             const signal = await execBlock(stmt.body, scope, isImport);
             if (signal) {
@@ -4323,9 +5601,9 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           } else if (iterVal.type === "list" || iterVal.type === "set") {
             if (stmt.valueVarName) throw new LanguageError(`Two loop variables '${stmt.varName}, ${stmt.valueVarName}' require a dictionary.`, stmt.line, "Evaluator");
             rows = iterVal.value.map((item) => ({ key: item }));
-          } else if (iterVal.type === "dsa") {
+          } else if (unwrapDsa(iterVal)) {
             if (stmt.valueVarName) throw new LanguageError(`Two loop variables '${stmt.varName}, ${stmt.valueVarName}' require a dictionary.`, stmt.line, "Evaluator");
-            const d = iterVal.value;
+            const d = unwrapDsa(iterVal)!;
             let items: RuntimeValue[];
             if (d.kind === "stack") items = d.items;
             else if (d.kind === "queue") items = queueToArray(d);
@@ -4337,6 +5615,38 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
             else if (d.kind === "trie") items = trieWordsWithPrefix(d, "").map((w) => ({ type: "str", value: w, displayValue: w }));
             else throw new LanguageError("Cannot iterate over union-find groups.", stmt.line, "Evaluator");
             rows = items.map((item) => ({ key: item }));
+          } else if (iterVal.type === "object") {
+            const hr = await invokeObjectHook(iterVal.value, "each", [], stmt.line);
+            if (!hr.found) {
+              throw new LanguageError(`Cannot loop over '${iterVal.value.classDef.name}'. Define 'when each()' on '${iterVal.value.classDef.name}'.`, stmt.line, "Evaluator");
+            }
+            if (hr.value.type === "generator") {
+              while (true) {
+                await tick();
+                const step = await hr.value.value.pullNext();
+                if (step.done) break;
+                if (stmt.destructureTarget) bindDestructure(stmt.destructureTarget, step.value, scope, stmt.line);
+                else writeVariable(scope, stmt.varName, cloneValue(step.value), { line: stmt.line });
+                const signal = await execBlock(stmt.body, scope, isImport);
+                if (signal) {
+                  if (signal.kind === "stop") { hr.value.value.close(); break; }
+                  if (signal.kind === "skip") continue;
+                  hr.value.value.close();
+                  pendingSignal = signal;
+                  break;
+                }
+              }
+              break;
+            }
+            if (hr.value.type !== "list") {
+              throw new LanguageError(
+                `'when each()' hook on '${iterVal.value.classDef.name}' must return a list or generator, got '${typeNameOf(hr.value)}'.`,
+                hr.hookLine,
+                "Evaluator",
+                "type",
+              );
+            }
+            rows = hr.value.value.map((item) => ({ key: item }));
           } else if (iterVal.type === "str") {
             if (stmt.valueVarName) throw new LanguageError(`Two loop variables '${stmt.varName}, ${stmt.valueVarName}' require a dictionary.`, stmt.line, "Evaluator");
             rows = Array.from(iterVal.value, (ch) => ({ key: { type: "str", value: ch, displayValue: ch } }));

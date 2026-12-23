@@ -48,8 +48,8 @@ describe("Arios v12 examples, tutorial lessons, and keyword docs", () => {
     }
   });
 
-  it("runs all 45 tutorial lessons cleanly", async () => {
-    expect(LESSONS.length).toBe(45);
+  it("runs all 54 tutorial lessons cleanly", async () => {
+    expect(LESSONS.length).toBe(54);
     for (const lesson of LESSONS) {
       const store = new Map<string, string>();
       const inputs = lesson.id === "until" ? ["bad", "0", "25"] : ["Asha", "19", "9.5", "Delhi"];

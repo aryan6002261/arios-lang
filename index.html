@@ -29,7 +29,15 @@
           Examples:
         </label>
         <select id="example-select" class="form-select form-select-sm example-select">
-          <optgroup label="Working Examples (Arios v18)">
+          <optgroup label="Working Examples (Arios v19)">
+            <option value="bankAccountDemo">OOP: Bank Account (hidden balance)</option>
+            <option value="shapesAbstractDemo">OOP: Abstract Shapes &amp; Sort</option>
+            <option value="animalsTraitsDemo">OOP: Animals, Inheritance &amp; Traits</option>
+            <option value="vector2dDemo">OOP: 2D Vector Hooks (+, -, ==)</option>
+            <option value="safeStackDemo">OOP: SafeStack Extending stack</option>
+            <option value="sharedCounterDemo">OOP: Shared Counter &amp; Methods</option>
+            <option value="inventoryTableDemo">OOP: Inventory Table &amp; JSON</option>
+            <option value="bankAccountTestsDemo">OOP: Bank Account Test Suite</option>
             <option value="bouncingBallDemo">Bouncing Ball Animation (canvas + every)</option>
             <option value="pianoDemo">Piano with Notes (sound + forms)</option>
             <option value="formCalcDemo">Form-Based Calculator (forms + choose)</option>
@@ -169,6 +177,14 @@
             <option value="errBadChartData">Fail: invalid chart data</option>
             <option value="errDivZero">Fail: divide by zero</option>
             <option value="errRecursion">Fail: infinite recursion</option>
+            <option value="errOopHidden">Fail: reading hidden field outside class</option>
+            <option value="errOopAbstractNew">Fail: creating abstract class with new</option>
+            <option value="errOopMissingMustHave">Fail: missing must have method</option>
+            <option value="errOopBadInherit">Fail: extending built-in list</option>
+            <option value="errOopTraitConflict">Fail: unresolved trait conflict</option>
+            <option value="errOopUnknownField">Fail: unknown field (did you mean?)</option>
+            <option value="errOopMyOutside">Fail: 'my' outside class</option>
+            <option value="errOopClassKeyword">Fail: 'class' is a reserved keyword</option>
             <option value="errUndefined">Fail: unknown variable</option>
           </optgroup>
         </select>
@@ -558,7 +574,7 @@
                     active engine in the stats bar and adds tutorial lesson #44.</td>
                 </tr>
                 <tr>
-                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v18</span></td>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v18</span></td>
                   <td class="pe-3"><strong>Phase 6 — Graphics, Sound &amp; Forms:</strong> optional keyword groups
                     <code>graphics</code>, <code>sound</code>, and <code>forms</code>. 1-based HTML5 Canvas
                     (<code>new canvas</code>, <code>fill/clear canvas</code>, <code>draw circle/rectangle/line/text/polygon/image</code>)
@@ -567,6 +583,20 @@
                     Interactive Output-panel forms (<code>add button/textbox/slider/checkbox/dropdown/label</code>,
                     <code>clear form</code>, <code>exit</code>). Adds Bouncing Ball, Piano, and Form Calculator
                     examples, plus tutorial lesson #45.</td>
+                </tr>
+                <tr>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v19</span></td>
+                  <td class="pe-3"><strong>Object-Oriented Programming:</strong> core keywords
+                    <code>class</code>, <code>trait</code>, <code>my</code>, <code>parent</code>,
+                    <code>hidden</code>, <code>shared</code>, <code>has</code>, <code>must</code>,
+                    <code>can</code>, <code>ask</code>, <code>fields</code> (always on). Both English forms
+                    (<code>name of [obj]</code>, <code>ask [obj] to/for</code>) and dot shortcuts
+                    (<code>obj.name</code>, <code>obj.method()</code>, objects/classes only). Single inheritance
+                    (including DSA types like <code>stack</code>), traits with conflict detection, abstract
+                    <code>must have</code>, <code>hidden</code> &amp; <code>shared</code> members, operator/printing
+                    hooks, destructuring, <code>choose</code>, storage, JSON, tables, <code>expect ... to be a</code>,
+                    expandable Variables table, step mode <code>my</code>, 9-lesson tutorial unit, and 8 showcase
+                    examples + 8 error demos.</td>
                 </tr>
               </tbody>
             </table>
@@ -760,14 +790,14 @@
                 </tr>
                 <tr>
                   <td>14</td>
-                  <td><code>a[i]</code>, <code>a[s:e:t]</code>, <code>d["k"]</code></td>
-                  <td>Indexing &amp; slicing</td>
+                  <td><code>a[i]</code>, <code>a[s:e:t]</code>, <code>d["k"]</code>, <code>obj.field</code>, <code>obj.m()</code></td>
+                  <td>Indexing, slicing &amp; object/class dot access</td>
                   <td>Left-to-right</td>
                 </tr>
                 <tr>
                   <td>15 (highest)</td>
                   <td><code>#var</code>, <code>@addr</code>, <code>[ ]</code>, <code>{ }</code>, <code>( )</code>,
-                    literals, vars, calls</td>
+                    <code>new Class(...)</code>, <code>ask [obj] for m()</code>, literals, vars, calls</td>
                   <td>Primary expressions</td>
                   <td>&mdash;</td>
                 </tr>

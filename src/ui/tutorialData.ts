@@ -570,4 +570,163 @@ draw text "Hello Arios!" at 68, 108 size 14 colored "#f8fafc"
 play notes [["C4", "E4", "G4"]] at tempo 140
 put Ready!`,
   },
+  // --- Unit: Making your own types (v19) ---
+  {
+    id: "oop-classes-fields",
+    title: "Making your own types 1: Classes & Fields",
+    explanation:
+      "Define a class with a capitalized name and list its fields using 'has'. Create an object with 'new' and read a field using the English form 'name of [obj]' (or the shortcut obj.name).",
+    code: `class Dog {
+    has name, age = 1
+}
+rex = new Dog("Rex", 3)
+put Name: [name of [rex]]
+put Age shortcut: [rex.age]
+put Printed: [rex]`,
+  },
+  {
+    id: "oop-methods-my",
+    title: "Making your own types 2: Methods & my",
+    explanation:
+      "Inside a class, methods use 'my field' to read or update the current object. Call them with 'ask [obj] to method' for actions, 'ask [obj] for method()' for results, or the dot shortcut obj.method().",
+    code: `class Counter {
+    has num = 0
+    bump() = my num += 1
+    getCount() = my num
+}
+c = new Counter()
+ask [c] to bump
+ask [c] to bump
+put Count: [ask [c] for getCount()]
+put Shortcut: [c.getCount()]`,
+  },
+  {
+    id: "oop-constructors",
+    title: "Making your own types 3: Constructors (when created)",
+    explanation:
+      "Add 'when created(...)' to customize how 'new' builds your object. You can use default values and named arguments.",
+    code: `class Person {
+    has name, role
+    when created(name, role = "member") {
+        my name = name
+        my role = role
+    }
+}
+p1 = new Person("Asha")
+p2 = new Person(name = "Leo", role = "admin")
+put [p1]
+put [p2]`,
+  },
+  {
+    id: "oop-inheritance",
+    title: "Making your own types 4: Inheritance (is a & parent)",
+    explanation:
+      "Use 'class Child is a Parent' to reuse fields and methods from a parent class. Call 'parent created(...)' or 'parent method()' inside the child. You can also extend built-in DSA types like stack!",
+    code: `class Animal {
+    has name
+    when created(name) { my name = name }
+    speak() = put [my name] makes a sound
+}
+class Dog is a Animal {
+    when created(name) { parent created(name) }
+    speak() = {
+        parent speak()
+        put [my name] says woof
+    }
+}
+d = new Dog("Max")
+ask [d] to speak
+put Is Animal: [d is a Animal]`,
+  },
+  {
+    id: "oop-traits",
+    title: "Making your own types 5: Traits & can",
+    explanation:
+      "Traits bundle reusable methods that any class can mix in using 'can TraitName'. Check with '[obj] can TraitName'. If two traits share a method name, override it and call 'TraitName method()'.",
+    code: `trait Swim {
+    swim() = put [my name] swims
+}
+trait Fly {
+    fly() = put [my name] flies
+}
+class Duck can Swim and Fly {
+    has name
+    when created(name) { my name = name }
+}
+d = new Duck("Daffy")
+ask [d] to swim
+put Can fly: [d can Fly]`,
+  },
+  {
+    id: "oop-hidden-shared",
+    title: "Making your own types 6: Hidden & Shared",
+    explanation:
+      "Use 'hidden has' or 'hidden method()' for internal details accessible only inside the class and its children. Use 'shared' for data or methods owned by the class itself, read as 'count of ClassName' or 'ClassName.count'.",
+    code: `class Badge {
+    shared made = 0
+    hidden has secret = 42
+    has label
+    when created(label) {
+        my label = label
+        Badge.made += 1
+    }
+    peek() = my secret
+}
+b1 = new Badge("Gold")
+b2 = new Badge("Silver")
+put Total created: [made of Badge]
+put Secret via method: [ask [b1] for peek()]`,
+  },
+  {
+    id: "oop-abstract",
+    title: "Making your own types 7: Abstract Classes (must have)",
+    explanation:
+      "A class with 'must have method()' is abstract and cannot be created directly with 'new'. Every concrete child class must implement the required methods with the exact same parameter count.",
+    code: `class Shape {
+    must have area()
+}
+class Square is a Shape {
+    has side
+    when created(side) { my side = side }
+    area() = my side * my side
+}
+sq = new Square(5)
+put Square area: [ask [sq] for area()]`,
+  },
+  {
+    id: "oop-hooks",
+    title: "Making your own types 8: Hooks (Operators & Printing)",
+    explanation:
+      "Hooks let your objects work naturally with 'put', +, -, *, /, comparisons, '==', 'length of', 'in', 'as text', and 'for each'.",
+    code: `class Point {
+    has x, y
+    when created(x, y) {
+        my x = x
+        my y = y
+    }
+    when added to(other) = new Point(my x + other.x, my y + other.y)
+    when printed() = "(" + (my x as text) + ", " + (my y as text) + ")"
+}
+p1 = new Point(1, 2)
+p2 = new Point(3, 5)
+put Sum: [p1 + p2]`,
+  },
+  {
+    id: "oop-when-to-use",
+    title: "Making your own types 9: Class vs Dictionary vs Table",
+    explanation:
+      "Use a dictionary for simple key-value bags, a table (use data) for rows and columns of data analysis, and a class when data needs behavior, validation, hidden fields, inheritance, or custom operator hooks.",
+    code: `class Book {
+    has title, pages
+    when created(title, pages) {
+        my title = title
+        my pages = pages
+    }
+    isLong() = my pages >= 300
+}
+info = {"title": "Quick Note", "pages": 5}
+novel = new Book("Odyssey", 420)
+put Dict pages: [info["pages"]]
+put Novel long? [ask [novel] for isLong()]`,
+  },
 ];

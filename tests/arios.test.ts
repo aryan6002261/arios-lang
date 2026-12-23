@@ -1078,10 +1078,13 @@ print(sumAll(...[1, 2, 3, 4]), pa, pb)
       "10 10 20",
     ]);
 
-    // class, object, self, this, extends, super remain unreserved!
-    const oopFree = await run("class = 1\nobject = 2\nself = 3\nthis = 4\nextends = 5\nsuper = 6\nprint(class + object + self + this + extends + super)");
+    // object, self, this, extends, super remain unreserved! (v19 reserved 'class')
+    const oopFree = await run("object = 2\nself = 3\nthis = 4\nextends = 5\nsuper = 6\nprint(object + self + this + extends + super)");
     expect(oopFree.ok, oopFree.error?.message).toBe(true);
-    expect(oopFree.output).toEqual(["21"]);
+    expect(oopFree.output).toEqual(["20"]);
+    const classReserved = await run("class = 1");
+    expect(classReserved.ok).toBe(false);
+    expect(classReserved.error?.message).toContain("keyword");
   });
 
   it("supports map, filter, reduce, sort by, count where, and any/all with functions", async () => {
@@ -1703,5 +1706,253 @@ add button "Quit" do exit
     expect(soundCmds).toEqual(["tone", "note", "notes", "stop"]);
     expect(formWidgets).toEqual(["label", "textbox", "slider", "checkbox", "dropdown", "button", "button"]);
     expect(r.output).toEqual(["hello Maya!"]);
+  });
+});
+
+describe("Arios v19: Object-Oriented Programming", () => {
+  it("supports Task 1: classes, fields, methods, constructors, access, bound methods, identity, cycles, and hints", async () => {
+    const r = await run(`
+class Owner {
+    has label
+    when created(label) { my label = label }
+}
+class Dog {
+    has name, age = 1, owner
+    when created(name, age = 2, owner = nothing) {
+        my name = name
+        my age = age
+        my owner = owner
+    }
+    bark() = put [my name] says woof
+    birthday() = my age++
+    describe() = "[my name] is [my age]"
+}
+own = new Owner("Asha")
+rex = new Dog("Rex", 3, own)
+other = rex
+cloned = copy of [rex]
+put [name of [rex]] [rex.name]
+age of [rex] += 2
+rex.birthday()
+put [age of [rex]] [cloned.age]
+put [rex is other] [rex is cloned] [rex == cloned]
+put [label of [rex.owner]] [rex.owner.label]
+put [type of [rex]] [fields of [rex]]
+f = rex.bark
+f()
+addr = #rex
+put [name of [@addr]]
+delete [other]
+put [rex.age]
+rex.owner = rex
+put [rex]
+`);
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output[0]).toBe("Rex Rex");
+    expect(r.output[1]).toBe("6 3");
+    expect(r.output[2]).toBe("1 0 0");
+    expect(r.output[3]).toBe("Asha Asha");
+    expect(r.output[4]).toContain("Dog");
+    expect(r.output[5]).toBe("Rex says woof");
+    expect(r.output[6]).toBe("Rex");
+    expect(r.output[7]).toBe("6");
+    expect(r.output[8]).toContain("<cycle>");
+
+    // Typo hint
+    const typo = await run(`class Dog { has name = "Rex" }\nd = new Dog()\nput [d.nme]`);
+    expect(typo.ok).toBe(false);
+    expect(typo.error?.message).toContain("did you mean 'name'");
+
+    // Field vs method mismatch
+    const mismatch = await run(`class Dog {\n    has name = "Rex"\n    bark() = put woof\n}\nd = new Dog()\nask [d] to name`);
+    expect(mismatch.ok).toBe(false);
+    expect(mismatch.error?.message).toContain("field");
+
+    // Positional fill without constructor
+    const posFill = await run(`class Pair { has a, b = 9 }\np = new Pair(4)\nput [p.a] [p.b]`);
+    expect(posFill.ok, posFill.error?.message).toBe(true);
+    expect(posFill.output).toEqual(["4 9"]);
+  });
+
+  it("supports Task 2: inheritance, traits, abstract, hidden/shared, type checks, and all hooks", async () => {
+    const r = await run(`
+trait Swim {
+    act() = put [my label] swims
+}
+trait Fly {
+    act() = put [my label] flies
+}
+class Animal {
+    has label
+    when created(label) { my label = label }
+    speak() = put [my label] speaks
+}
+class Duck is a Animal and can Swim and Fly {
+    when created(label) { parent created(label) }
+    act() = {
+        Swim act()
+        Fly act()
+    }
+    speak() = {
+        parent.speak()
+        put quack
+    }
+}
+d = new Duck("Daffy")
+ask [d] to act
+ask [d] to speak
+put [d is a Animal] [d is not a Dog] [d is object] [d can Swim]
+choose [d]
+    when Swim then put matched swim
+    else put no
+
+declare pet as Animal or nothing = nothing
+pet = d
+put [pet is a Duck]
+
+class Box {
+    shared made = 0
+    hidden has secret = 7
+    has items
+    when created(items) {
+        my items = items
+        Box.made += 1
+    }
+    when added to(other) = new Box(combine [my items] with [other.items])
+    when length() = length of [my items]
+    when contains(x) = x in [my items]
+    when as text() = "BoxLen(" + ((length of [my items]) as text) + ")"
+    when printed() = "B:" + ((length of [my items]) as text)
+    when each() = my items
+    when true() = length of [my items] > 0
+    when equals(other) = my secret == other.secret and my items == other.items
+    when compared to(other) = length of [my items] - length of [other.items]
+    shared getMade() = Box.made
+}
+b1 = new Box([1, 2])
+b2 = new Box([3])
+b3 = b1 + b2
+put [b3] [b3 as text] [length of [b1]] [2 in [b1]] [9 in [b1]]
+if new Box([]) then put bad else put falsyOk
+if b1 then put truthyOk else put bad
+put [b1 > b2] [Box.getMade()]
+acc = 0
+for each n in [b3] do acc += n
+put [acc]
+`);
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output).toEqual([
+      "Daffy swims",
+      "Daffy flies",
+      "Daffy speaks",
+      "quack",
+      "1 1 1 1",
+      "matched swim",
+      "1",
+      "B:3 BoxLen(3) 2 1 0",
+      "falsyOk",
+      "truthyOk",
+      "1 4",
+      "6",
+    ]);
+
+    // Lowercase 'x is a' still compares against variable a!
+    const varA = await run(`a = 5\nx = 5\nput [x is a]`);
+    expect(varA.ok, varA.error?.message).toBe(true);
+    expect(varA.output).toEqual(["1"]);
+
+    // Hidden field access error
+    const hid = await run(`class Vault { hidden has pin = 99 }\nv = new Vault()\nput [v.pin]`);
+    expect(hid.ok).toBe(false);
+    expect(hid.error?.message).toBe("pin is hidden");
+
+    // Circular inheritance, trait conflict, must have param mismatch, bad hook return
+    const badHook = await run(`class Bad { when printed() = 123 }\nb = new Bad()\nput [b]`);
+    expect(badHook.ok).toBe(false);
+    expect(badHook.error?.message).toContain("must return text");
+
+    const badParam = await run(`class S { must have area(x) }\nclass C is a S { area() = 1 }`);
+    expect(badParam.ok).toBe(false);
+    expect(badParam.error?.message).toContain("parameter");
+
+    const noMyShared = await run(`class T { shared f() = my x }\nT.f()`);
+    expect(noMyShared.ok).toBe(false);
+    expect(noMyShared.error?.message).toContain("shared");
+  });
+
+  it("supports Task 3: destructuring, choose dict pattern, export/import, storage, JSON, table, step mode & formatter", async () => {
+    const store = new Map<string, string>();
+    const stepSeen: { myClass?: string; stack?: string[] } = {};
+    const src = `
+use storage, data, text
+class User {
+    has name, role
+    hidden has token = "abc"
+    when created(name, role) {
+        my name = name
+        my role = role
+    }
+    greet() = "hi [my name]"
+}
+u = new User("Sam", "admin")
+{name, role} = u
+put [name] [role]
+choose [u]
+    when {"name": nm} then put match [nm]
+    else put miss
+save [u] as "savedUser"
+u2 = load "savedUser"
+put [u == u2] [u2.name]
+put [u as json]
+tbl = table from [[u]]
+put [columns of [tbl]]
+`;
+    const r = await run(src, {
+      onStorageSave: async (k, v) => { store.set(k, v); },
+      onStorageLoad: async (k) => store.get(k) ?? null,
+    });
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output).toEqual([
+      "Sam admin",
+      "match Sam",
+      "1 Sam",
+      '{"name":"Sam","role":"admin"}',
+      '["name", "role"]',
+    ]);
+
+    // Step mode captures myObject and Class.method in callStack
+    const sr = await run(
+      `class Dog {\n    has name = "Rex"\n    bark() = put [my name]\n}\nd = new Dog()\nd.bark()`,
+      {
+        onStep: async (info) => {
+          if (info.myObject) stepSeen.myClass = info.myObject.className;
+          if (info.callStack && info.callStack.some((f) => f.includes("Dog.bark"))) stepSeen.stack = info.callStack;
+        },
+      },
+    );
+    expect(sr.ok, sr.error?.message).toBe(true);
+    expect(stepSeen.myClass).toBe("Dog");
+    expect(stepSeen.stack?.some((f) => f.includes("Dog.bark"))).toBe(true);
+
+    // Export / import class and trait
+    const impRes = await run(
+      `import <petlib> only [Cat]\nc = new Cat("Milo")\nput [c.name]`,
+      {
+        onLoadImport: async ({ target }) => {
+          if (target === "petlib") return `export Cat\nclass Cat {\n    has name\n    when created(name) { my name = name }\n}`;
+          throw new Error("missing");
+        },
+      },
+    );
+    expect(impRes.ok, impRes.error?.message).toBe(true);
+    expect(impRes.output).toEqual(["Milo"]);
+
+    // Storage rejects objects containing functions
+    const badSave = await run(
+      `use storage\nclass Holder { has fn }\nh = new Holder(x => x)\nsave [h] as "bad"`,
+      { onStorageSave: async () => {} },
+    );
+    expect(badSave.ok).toBe(false);
+    expect(badSave.error?.message).toContain("function");
   });
 });
