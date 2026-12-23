@@ -29,7 +29,9 @@
           Examples:
         </label>
         <select id="example-select" class="form-select form-select-sm example-select">
-          <optgroup label="Working Examples (Arios v16)">
+          <optgroup label="Working Examples (Arios v17)">
+            <option value="v17BenchLoop">v17 Compiler Benchmark: Fast Numeric Loop</option>
+            <option value="v17BenchFib">v17 Compiler Benchmark: Recursive fib(22)</option>
             <option value="unitTestDemo">Unit-Test Demo (setup, assert, expect)</option>
             <option value="todoStorageDemo">Saved To-Do List (browser storage)</option>
             <option value="v16ToolsDemo">v16 Profiler &amp; Module Export</option>
@@ -521,7 +523,7 @@
                     total) including <em>Which structure should I use?</em>.</td>
                 </tr>
                 <tr>
-                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v16</span></td>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v16</span></td>
                   <td class="pe-3"><strong>Phase 4 — Testing, Storage &amp; Tools:</strong> optional keyword groups
                     <code>test</code> and <code>storage</code>. Unit tests (<code>test</code>, <code>setup</code>,
                     <code>assert</code>, <code>expect</code>, <code>run tests [named]</code>) plus a <strong>Tests
@@ -534,6 +536,16 @@
                     [...]</code> with clash errors, <code>libraries/index.json</code>, 3 starter libraries
                     (<code>textHelper</code>, <code>listHelper</code>, <code>numberHelper</code>), and 2 new tutorial
                     lessons (43 total).</td>
+                </tr>
+                <tr>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v17</span></td>
+                  <td class="pe-3"><strong>Phase 5 — Closure Compiler:</strong> compiles numeric/boolean/control-flow
+                    programs (loops, conditionals, recursive functions, math, comparisons, <code>put</code>/<code>print</code>)
+                    into direct slot-indexed JS closures (no <code>eval()</code>, no <code>Function()</code>) with
+                    automatic bailout &amp; fallback to the tree-walking interpreter for debugging, profiling,
+                    breakpoints, tests, BigInt overflow, and dynamic constructs. Hidden fallback toggle via
+                    <code>?engine=interpreter</code> or <code>localStorage["arios-use-interpreter"]="1"</code>. Shows
+                    active engine in the stats bar and adds tutorial lesson #44.</td>
                 </tr>
               </tbody>
             </table>

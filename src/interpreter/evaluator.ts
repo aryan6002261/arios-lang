@@ -1,3 +1,4 @@
+import { canUseCompiledEngine, tryCompileProgram } from "./compiler.js";
 import {
   applyBinaryOp,
   applySetOp,
@@ -4301,10 +4302,23 @@ export async function runProgramAsync(sourceCode: string, options: RunOptions = 
   const startMs = typeof performance !== "undefined" ? performance.now() : Date.now();
   const elapsed = (): number => Math.round(((typeof performance !== "undefined" ? performance.now() : Date.now()) - startMs) * 100) / 100;
 
+  let engineUsed: "compiler" | "interpreter" = "interpreter";
   try {
     const tokens = tokenize(sourceCode);
     const statements = parse(tokens);
-    const result = await evaluateAsync(statements, options);
+
+    let result: EvaluateResult | null = null;
+    if (canUseCompiledEngine(statements, options)) {
+      const compiled = tryCompileProgram(statements);
+      if (compiled) {
+        engineUsed = "compiler";
+        result = compiled(options);
+        if (!result) engineUsed = "interpreter";
+      }
+    }
+    if (!result) {
+      result = await evaluateAsync(statements, options);
+    }
 
     return {
       ok: true,
@@ -4319,10 +4333,11 @@ export async function runProgramAsync(sourceCode: string, options: RunOptions = 
       profileStats: result.profileStats,
       testReports: result.testReports,
       definedTests: result.definedTests,
+      engineUsed,
     };
   } catch (err) {
     if (err instanceof StoppedError) {
-      return { ok: false, stopped: true, variables: [], functions: [], output: [], error: null, statementCount: 0, elapsedMs: elapsed() };
+      return { ok: false, stopped: true, variables: [], functions: [], output: [], error: null, statementCount: 0, elapsedMs: elapsed(), engineUsed };
     }
     if (err instanceof LanguageError) {
       return {
@@ -4334,6 +4349,7 @@ export async function runProgramAsync(sourceCode: string, options: RunOptions = 
         error: { stage: err.stage, line: err.line, message: err.message, sourceLine: lines[err.line - 1] ?? "" },
         statementCount: 0,
         elapsedMs: elapsed(),
+        engineUsed,
       };
     }
     const message = err instanceof Error ? err.message : "An unexpected error occurred.";
@@ -4346,6 +4362,7 @@ export async function runProgramAsync(sourceCode: string, options: RunOptions = 
       error: { stage: "Runtime", line: 1, message, sourceLine: lines[0] ?? "" },
       statementCount: 0,
       elapsedMs: elapsed(),
+      engineUsed,
     };
   }
 }

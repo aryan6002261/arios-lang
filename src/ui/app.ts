@@ -595,8 +595,9 @@ function handleRunResult(result: RunResult): void {
   if (runStats) {
     const steps = result.stepsUsed ?? 0;
     const ms = result.elapsedMs ?? 0;
+    const eng = result.engineUsed ? ` · Engine: ${result.engineUsed}` : "";
     runStats.textContent = result.ok || result.stopped
-      ? `Steps used: ${steps.toLocaleString()} · Time taken: ${ms.toFixed(2)} ms`
+      ? `Steps used: ${steps.toLocaleString()} · Time taken: ${ms.toFixed(2)} ms${eng}`
       : "Steps used: 0 · Time taken: 0 ms";
   }
   setRunningState(false, result.stopped ? "Stopped" : result.ok ? "Done" : "Error");
@@ -930,6 +931,10 @@ function startExecution(stepMode: boolean, opts?: { enableProfiling?: boolean; r
     });
   };
 
+  const params = new URLSearchParams(window.location.search);
+  const useInterpreter = params.get("engine") === "interpreter" || (() => {
+    try { return localStorage.getItem("arios-use-interpreter") === "1"; } catch { return false; }
+  })();
   worker.postMessage({
     type: "run",
     code,
@@ -938,6 +943,7 @@ function startExecution(stepMode: boolean, opts?: { enableProfiling?: boolean; r
     breakpoints: Array.from(breakpoints),
     enableProfiling: Boolean(opts?.enableProfiling),
     runTestsOnly: Boolean(opts?.runTestsOnly),
+    useInterpreter,
   });
 }
 

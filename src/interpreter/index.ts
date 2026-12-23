@@ -1,4 +1,5 @@
 export { BOOL_MODE, BUILTIN_NAMES, REMOVED_BUILTINS } from "./builtins.js";
+export { canUseCompiledEngine, tryCompileProgram } from "./compiler.js";
 export { LanguageError, StoppedError } from "./errors.js";
 export { evaluateAsync, MAX_CALL_DEPTH, MAX_OUTPUT_LINES, runProgramAsync, START_ADDRESS } from "./evaluator.js";
 export { KEYWORDS, validateCamelCase } from "./keywords.js";

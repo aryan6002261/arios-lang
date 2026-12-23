@@ -10,6 +10,7 @@ export type WorkerIncomingMessage =
       breakpoints?: number[];
       enableProfiling?: boolean;
       runTestsOnly?: boolean;
+      useInterpreter?: boolean;
     }
   | { type: "inputResponse"; id: number; value: string }
   | { type: "confirmImportResponse"; id: number; allowed: boolean }
@@ -239,6 +240,7 @@ workerScope.onmessage = (event: MessageEvent<WorkerIncomingMessage>): void => {
       breakpoints: msg.breakpoints,
       enableProfiling: Boolean(msg.enableProfiling),
       runTestsOnly: Boolean(msg.runTestsOnly),
+      useInterpreter: Boolean(msg.useInterpreter),
       onStep: msg.stepMode
         ? async (info: StepInfo): Promise<void> => {
             if (!stepMode) return;

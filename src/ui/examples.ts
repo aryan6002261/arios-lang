@@ -1,4 +1,19 @@
 export const EXAMPLES: Record<string, string> = {
+  v17BenchLoop: `<-- Compiled loop benchmark: add 100,000 numbers (raise to 5000000 to stress-test!) -->
+acc = 0
+for i from 1 to 100000 do {
+    acc += i
+    i++
+}
+put Sum: [acc]`,
+
+  v17BenchFib: `<-- Compiled recursive Fibonacci benchmark: fib(22) -->
+fib(k) = {
+    if k <= 1 then return k
+    return fib(k - 1) + fib(k - 2)
+}
+put fib(22): [fib(22)]`,
+
   unitTestDemo: `use test
 addNums(a, b) = a + b
 divide(a, b) = a / b

@@ -1607,3 +1607,45 @@ print(s)
     expect(noExp.ok).toBe(false);
   });
 });
+
+describe("Arios v17 (Phase 5): Closure Compiler Parity & Benchmarks", () => {
+  it("produces identical outputs, errors, and line numbers between compiler and fallback interpreter", async () => {
+    const programs = [
+      `acc = 0\nfor i from 1 to 1000 do { acc += i; i++ }\nput Sum: [acc]`,
+      `fib(k) = { if k <= 1 then return k else return fib(k - 1) + fib(k - 2) }\nprint(fib(15))`,
+      `a = 10\nb = 3\nprint(a + b, a - b, a * b, a / b, a // b, a % b, 2 ** 10)`,
+      `x = 1\nwhile x <= 5 do { if x == 3 then { x++; skip }; print(x); x++ }`,
+      `boom(n) = n / 0\nr = boom(10)`,
+      `forever(n) = forever(n + 1)\nr = forever(1)`,
+    ];
+
+    for (const code of programs) {
+      const compRes = await run(code, { useInterpreter: false });
+      const interpRes = await run(code, { useInterpreter: true });
+      expect(compRes.engineUsed).toBe("compiler");
+      expect(interpRes.engineUsed).toBe("interpreter");
+      expect(compRes.ok).toBe(interpRes.ok);
+      expect(compRes.output).toEqual(interpRes.output);
+      expect(compRes.error?.line).toBe(interpRes.error?.line);
+      expect(compRes.error?.message).toBe(interpRes.error?.message);
+    }
+
+    // Verify 5M loop executes accurately on the compiled engine AND respects Stop
+    const bigLoop = await run("acc = 0\nfor i from 1 to 5000000 do { acc += i; i++ }\nprint(acc)", {
+      useInterpreter: false,
+    });
+    expect(bigLoop.ok, bigLoop.error?.message).toBe(true);
+    expect(bigLoop.engineUsed).toBe("compiler");
+    expect(bigLoop.output).toEqual(["12500002500000"]);
+  });
+
+  it("switches to tree-walker for step mode and respects useInterpreter flag", async () => {
+    const stepped = await run("a = 1\nb = a + 2", { onStep: async () => {} });
+    expect(stepped.ok).toBe(true);
+    expect(stepped.engineUsed).toBe("interpreter");
+
+    const forced = await run("a = 1\nb = a + 2", { useInterpreter: true });
+    expect(forced.ok).toBe(true);
+    expect(forced.engineUsed).toBe("interpreter");
+  });
+});

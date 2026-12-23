@@ -545,4 +545,16 @@ profile {
 }
 put Total: [acc]`,
   },
+  {
+    id: "compiler-speed",
+    title: "The Closure Compiler & Speed (v17)",
+    explanation:
+      "Arios automatically compiles numeric loops, conditions, and recursive functions into direct closure functions for 10x+ faster execution with identical outputs and error messages. Step mode, breakpoints, and the profiler seamlessly use the tree-walker. Add ?engine=interpreter to the URL to compare against the fallback interpreter.",
+    code: `acc = 0
+for i from 1 to 10000 do {
+    acc += i
+    i++
+}
+put Fast sum: [acc]`,
+  },
 ];

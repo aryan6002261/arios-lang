@@ -273,6 +273,7 @@ export interface RunOptions {
   onWriteTextFile?: ((filename: string, content: string) => void) | null;
   onProfileReport?: ((stats: ProfileLineStat[]) => void) | null;
   onTestReport?: ((reports: TestCaseReport[]) => void) | null;
+  useInterpreter?: boolean;
   shouldStop?: () => boolean;
   yieldToUI?: boolean;
   practiceMode?: boolean;
@@ -286,6 +287,7 @@ export interface EvaluateResult {
   profileStats?: ProfileLineStat[];
   testReports?: TestCaseReport[];
   definedTests?: string[];
+  engineUsed?: "compiler" | "interpreter";
 }
 
 export interface RunResult {
@@ -301,6 +303,7 @@ export interface RunResult {
   profileStats?: ProfileLineStat[];
   testReports?: TestCaseReport[];
   definedTests?: string[];
+  engineUsed?: "compiler" | "interpreter";
 }
 
 export type CompiledPutPart =
