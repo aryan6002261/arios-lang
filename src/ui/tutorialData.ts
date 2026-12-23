@@ -455,4 +455,26 @@ try {
     put cleanup done!
 }`,
   },
+  {
+    id: "tables-csv",
+    title: "Tables & CSV Data (v14)",
+    explanation:
+      "Turn on the data keyword group with 'use data'. Load built-in samples (iris, grades, cities), CSV files, or build tables from dictionaries. Filter with 'rows of [t] where', summarize with 'describe' and 'group ... by ... giving', clean missing cells, join, and export with 'save [t] as csv'.",
+    code: `use data
+t = load sample "grades"
+show [t] as table
+top = rows of [t] where score >= 85
+print(column "name" of [top])
+summary = group [t] by "city" giving average of "score"
+show [summary] as table`,
+  },
+  {
+    id: "svg-charts",
+    title: "SVG Charts (v14)",
+    explanation:
+      "Turn on the charts keyword group with 'use charts'. Draw bar graphs, piecharts, histograms, line graphs, scatter plots, box plots, and heatmaps as crisp pure SVG with a Download image button — and optional titled, x label, y label, and colored endings.",
+    code: `use charts
+show {"Math": 92, "Science": 88, "Art": 95} as bar graph titled "My Grades" x label "Subject" y label "Score" colored "#38bdf8"
+show [[1, 2, 3, 4]] and [[2, 5, 4, 8]] as line graph titled "Growth"`,
+  },
 ];

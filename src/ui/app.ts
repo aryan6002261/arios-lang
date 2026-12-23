@@ -3,6 +3,7 @@ import Modal from "bootstrap/js/dist/modal";
 import Offcanvas from "bootstrap/js/dist/offcanvas";
 import type { ErrorInfo, FunctionSnapshot, ImportRequest, InputRequest, RunResult, StepInfo, VariableSnapshot } from "../interpreter/index.js";
 import type { WorkerOutgoingMessage } from "../worker.js";
+import { renderChartElement } from "./charts.js";
 import {
   decodeCodeFromUrl,
   decodeCompressedFromUrl,
@@ -293,6 +294,36 @@ function appendOutputLine(text: string, appendToLast = false): void {
     outputArea.appendChild(div);
   }
   outputArea.scrollTop = outputArea.scrollHeight;
+}
+
+function downloadCsvFile(filename: string, csvText: string): void {
+  const blob = new Blob([csvText], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function pickCsvFile(): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".csv,text/csv";
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      if (!file) {
+        reject(new Error("No CSV file selected."));
+        return;
+      }
+      void file.text().then(resolve, () => reject(new Error("Could not read CSV file.")));
+    });
+    input.addEventListener("cancel", () => reject(new Error("CSV file selection cancelled.")));
+    input.click();
+  });
 }
 
 function appendStoppedLine(): void {
@@ -611,6 +642,24 @@ function startExecution(stepMode: boolean): void {
           worker.postMessage({ type: "loadImportResponse", id: msg.id, error: message });
         }
       }
+    } else if (msg.type === "pickCsv") {
+      try {
+        const csv = await pickCsvFile();
+        if (activeWorker === worker) {
+          worker.postMessage({ type: "pickCsvResponse", id: msg.id, csv });
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Could not load CSV.";
+        if (activeWorker === worker) {
+          worker.postMessage({ type: "pickCsvResponse", id: msg.id, error: message });
+        }
+      }
+    } else if (msg.type === "saveCsv") {
+      downloadCsvFile(msg.filename, msg.csvText);
+    } else if (msg.type === "showChart") {
+      ensureOutputStarted();
+      outputArea.appendChild(renderChartElement(msg.payload));
+      outputArea.scrollTop = outputArea.scrollHeight;
     } else if (msg.type === "step") {
       showStepPause(msg.info);
     } else if (msg.type === "done") {

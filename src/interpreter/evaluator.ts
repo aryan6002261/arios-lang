@@ -33,8 +33,21 @@ import {
 import { LanguageError, StoppedError } from "./errors.js";
 import { tokenize } from "./lexer.js";
 import { parse } from "./parser.js";
+import {
+  computeAggregate,
+  describeTable,
+  formatTableText,
+  getSampleDataset,
+  getTableColIndex,
+  makeTableValue,
+  parseCsvToTable,
+  rowToDict,
+  tableFromDictList,
+  tableToCsv,
+} from "./tableUtils.js";
 import type {
   CallArg,
+  ChartPayload,
   ConvertKind,
   DeclaredType,
   DestructureTarget,
@@ -54,6 +67,7 @@ import type {
   RuntimeValue,
   Scope,
   StmtNode,
+  TableData,
   TimerState,
   VariableCell,
   VariableSnapshot,
@@ -84,6 +98,9 @@ function cellToRuntimeValue(cell: VariableCell): RuntimeValue {
   if (cell.type === "dict") {
     return { type: "dict", value: cell.value as DictEntry[], displayValue: formatRuntimeValue(cell) };
   }
+  if (cell.type === "table") {
+    return { type: "table", value: cell.value as TableData, displayValue: formatTableText(cell.value as TableData) };
+  }
   return { type: "list", value: cell.value as RuntimeValue[], displayValue: formatRuntimeValue(cell) };
 }
 
@@ -112,6 +129,10 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
   const onStep = typeof options.onStep === "function" ? options.onStep : null;
   const onLoadImport = typeof options.onLoadImport === "function" ? options.onLoadImport : null;
   const onConfirmImportUrl = typeof options.onConfirmImportUrl === "function" ? options.onConfirmImportUrl : null;
+  const onPickCsv = typeof options.onPickCsv === "function" ? options.onPickCsv : null;
+  const onLoadCsvUrl = typeof options.onLoadCsvUrl === "function" ? options.onLoadCsvUrl : null;
+  const onSaveCsv = typeof options.onSaveCsv === "function" ? options.onSaveCsv : null;
+  const onShowChart = typeof options.onShowChart === "function" ? options.onShowChart : null;
   const shouldStop = typeof options.shouldStop === "function" ? options.shouldStop : () => false;
   const yieldToUI = Boolean(options.yieldToUI);
 
@@ -172,6 +193,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         cell.type === "list" ||
         cell.type === "set" ||
         cell.type === "dict" ||
+        cell.type === "table" ||
         cell.type === "function" ||
         cell.type === "generator" ||
         cell.type === "timer";
@@ -1064,13 +1086,26 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
       case "ROW_OF": {
         const rVal = await evalExpr(node.rowNode, scope);
         const grid = await evalExpr(node.target, scope);
-        if (grid.type !== "list") throw new LanguageError(`'row N of [grid]' requires a list (got '${grid.type}').`, node.line, "Evaluator");
+        if (grid.type === "table") {
+          const idx = resolveIndex(grid.value.rows.length, rVal, "table", node.line);
+          return rowToDict(grid.value, idx);
+        }
+        if (grid.type !== "list") throw new LanguageError(`'row N of [grid]' requires a list or table (got '${grid.type}').`, node.line, "Evaluator");
         const idx = resolveIndex(grid.value.length, rVal, "grid", node.line);
         return cloneValue(grid.value[idx]);
       }
       case "SIZE_OF": {
         const grid = await evalExpr(node.target, scope);
-        if (grid.type !== "list") throw new LanguageError(`'size of [grid]' requires a 2D list (got '${grid.type}').`, node.line, "Evaluator");
+        if (grid.type === "table") {
+          const rowCount = grid.value.rows.length;
+          const colCount = grid.value.columns.length;
+          const out: RuntimeValue[] = [
+            { type: "int", value: rowCount, displayValue: String(rowCount) },
+            { type: "int", value: colCount, displayValue: String(colCount) },
+          ];
+          return { type: "list", value: out, displayValue: `[${rowCount}, ${colCount}]` };
+        }
+        if (grid.type !== "list") throw new LanguageError(`'size of [grid]' requires a 2D list or table (got '${grid.type}').`, node.line, "Evaluator");
         const rowCount = grid.value.length;
         if (rowCount === 0) {
           const out: RuntimeValue[] = [
@@ -1614,7 +1649,13 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
       case "COLUMN_OF": {
         const colVal = await evalExpr(node.colNode, scope);
         const grid = await evalExpr(node.target, scope);
-        if (grid.type !== "list") throw new LanguageError(`'column' requires a 2D list (got '${grid.type}').`, node.line, "Evaluator");
+        if (grid.type === "table") {
+          const colName = formatRuntimeValue(colVal, false);
+          const ci = getTableColIndex(grid.value, colName, node.line);
+          const out = grid.value.rows.map((r) => cloneValue(r[ci] ?? { type: "nothing", value: null, displayValue: "nothing" }));
+          return { type: "list", value: out, displayValue: formatRuntimeValue({ type: "list", value: out }) };
+        }
+        if (grid.type !== "list") throw new LanguageError(`'column' requires a 2D list or table (got '${grid.type}').`, node.line, "Evaluator");
         const out: RuntimeValue[] = [];
         for (let r = 0; r < grid.value.length; r++) {
           const row = grid.value[r];
@@ -1664,6 +1705,242 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           out.push({ type: "list", value: pair, displayValue: formatRuntimeValue({ type: "list", value: pair }) });
         }
         return { type: "list", value: out, displayValue: formatRuntimeValue({ type: "list", value: out }) };
+      }
+
+      case "LOAD_SAMPLE": {
+        const nameVal = await evalExpr(node.nameNode, scope);
+        return makeTableValue(getSampleDataset(formatRuntimeValue(nameVal, false), node.line));
+      }
+      case "LOAD_CSV_FILE": {
+        if (!onPickCsv) {
+          throw new LanguageError("CSV file picker is unavailable in this environment.", node.line, "Evaluator");
+        }
+        const csvText = await onPickCsv();
+        return makeTableValue(parseCsvToTable(csvText, node.line));
+      }
+      case "LOAD_CSV_URL": {
+        if (onConfirmImportUrl) {
+          const allowed = await onConfirmImportUrl(node.url);
+          if (!allowed) throw new LanguageError("Loading CSV URL was cancelled by the user.", node.line, "Evaluator");
+        }
+        let csvText = "";
+        if (onLoadCsvUrl) {
+          csvText = await onLoadCsvUrl(node.url);
+        } else if (onLoadImport) {
+          csvText = await onLoadImport({ target: node.url, isUrl: true, key: node.url });
+        } else {
+          throw new LanguageError(
+            `Could not load CSV from "${node.url}". The other website may block cross-origin requests (CORS) or be unreachable.`,
+            node.line,
+            "Evaluator",
+          );
+        }
+        return makeTableValue(parseCsvToTable(csvText, node.line));
+      }
+      case "TABLE_FROM": {
+        const listVal = await evalExpr(node.listNode, scope);
+        if (listVal.type !== "list") {
+          throw new LanguageError(`'table from [list]' requires a list of dictionaries (got '${listVal.type}').`, node.line, "Evaluator", "type");
+        }
+        return makeTableValue(tableFromDictList(listVal.value, node.line));
+      }
+      case "TABLE_WITH_COLS": {
+        const cols: string[] = [];
+        for (const cNode of node.colNodes) {
+          cols.push(formatRuntimeValue(await evalExpr(cNode, scope), false));
+        }
+        return makeTableValue({ columns: cols, rows: [] });
+      }
+      case "HEAD_OF": {
+        const tbl = await evalExpr(node.target, scope);
+        if (tbl.type !== "table") throw new LanguageError(`'head of [t]' requires a table (got '${tbl.type}').`, node.line, "Evaluator", "type");
+        const count = node.countNode ? convertToInt(await evalExpr(node.countNode, scope), node.line).value as number : 5;
+        return makeTableValue({ columns: [...tbl.value.columns], rows: tbl.value.rows.slice(0, Math.max(0, count)).map((r) => r.map((c) => cloneValue(c))) });
+      }
+      case "TAIL_OF": {
+        const tbl = await evalExpr(node.target, scope);
+        if (tbl.type !== "table") throw new LanguageError(`'tail of [t]' requires a table (got '${tbl.type}').`, node.line, "Evaluator", "type");
+        const count = node.countNode ? convertToInt(await evalExpr(node.countNode, scope), node.line).value as number : 5;
+        const start = count <= 0 ? tbl.value.rows.length : Math.max(0, tbl.value.rows.length - count);
+        return makeTableValue({ columns: [...tbl.value.columns], rows: tbl.value.rows.slice(start).map((r) => r.map((c) => cloneValue(c))) });
+      }
+      case "COLUMNS_OF": {
+        const tbl = await evalExpr(node.target, scope);
+        if (tbl.type !== "table") throw new LanguageError(`'columns of [t]' requires a table (got '${tbl.type}').`, node.line, "Evaluator", "type");
+        const list: RuntimeValue[] = tbl.value.columns.map((c) => ({ type: "str", value: c, displayValue: c }));
+        return { type: "list", value: list, displayValue: formatRuntimeValue({ type: "list", value: list }) };
+      }
+      case "DESCRIBE_TABLE": {
+        const tbl = await evalExpr(node.target, scope);
+        if (tbl.type !== "table") throw new LanguageError(`'describe [t]' requires a table (got '${tbl.type}').`, node.line, "Evaluator", "type");
+        return makeTableValue(describeTable(tbl.value));
+      }
+      case "ROWS_WHERE": {
+        const tbl = await evalExpr(node.target, scope);
+        if (tbl.type !== "table") throw new LanguageError(`'rows of [t] where ...' requires a table (got '${tbl.type}').`, node.line, "Evaluator", "type");
+        const kept: RuntimeValue[][] = [];
+        for (const r of tbl.value.rows) {
+          await tick();
+          const rowScope: Scope = { vars: new Map(), parent: scope };
+          for (let ci = 0; ci < tbl.value.columns.length; ci++) {
+            const col = tbl.value.columns[ci];
+            if (/^[a-z][a-zA-Z0-9]*$/.test(col)) {
+              writeVariable(rowScope, col, cloneValue(r[ci] ?? { type: "nothing", value: null, displayValue: "nothing" }), { line: node.line, forceLocal: true });
+            }
+          }
+          const keep = await evalExpr(node.condNode, rowScope);
+          if (BOOL_MODE.isTruthy(keep)) kept.push(r.map((c) => cloneValue(c)));
+        }
+        return makeTableValue({ columns: [...tbl.value.columns], rows: kept });
+      }
+      case "SELECT_COLS": {
+        const tbl = await evalExpr(node.target, scope);
+        if (tbl.type !== "table") throw new LanguageError(`'select ... from [t]' requires a table (got '${tbl.type}').`, node.line, "Evaluator", "type");
+        const colNames: string[] = [];
+        const indices: number[] = [];
+        for (const cn of node.colNodes) {
+          const name = formatRuntimeValue(await evalExpr(cn, scope), false);
+          colNames.push(name);
+          indices.push(getTableColIndex(tbl.value, name, node.line));
+        }
+        const rows = tbl.value.rows.map((r) => indices.map((ci) => cloneValue(r[ci] ?? { type: "nothing", value: null, displayValue: "nothing" })));
+        return makeTableValue({ columns: colNames, rows });
+      }
+      case "MISSING_IN": {
+        const tbl = await evalExpr(node.target, scope);
+        if (tbl.type !== "table") throw new LanguageError(`'missing in [t]' requires a table (got '${tbl.type}').`, node.line, "Evaluator", "type");
+        let miss = 0;
+        for (const r of tbl.value.rows) {
+          for (let ci = 0; ci < tbl.value.columns.length; ci++) {
+            if (!r[ci] || r[ci].type === "nothing") miss++;
+          }
+        }
+        return { type: "int", value: miss, displayValue: String(miss) };
+      }
+      case "DROP_MISSING": {
+        const tbl = await evalExpr(node.target, scope);
+        if (tbl.type !== "table") throw new LanguageError(`'drop missing from [t]' requires a table (got '${tbl.type}').`, node.line, "Evaluator", "type");
+        const rows = tbl.value.rows
+          .filter((r) => tbl.value.columns.every((_, ci) => r[ci] && r[ci].type !== "nothing"))
+          .map((r) => r.map((c) => cloneValue(c)));
+        return makeTableValue({ columns: [...tbl.value.columns], rows });
+      }
+      case "FILL_MISSING": {
+        const tbl = await evalExpr(node.target, scope);
+        if (tbl.type !== "table") throw new LanguageError(`'fill missing in [t] with ...' requires a table (got '${tbl.type}').`, node.line, "Evaluator", "type");
+        const fillVal = await evalExpr(node.fillNode, scope);
+        const rows = tbl.value.rows.map((r) =>
+          tbl.value.columns.map((_, ci) => (!r[ci] || r[ci].type === "nothing" ? cloneValue(fillVal) : cloneValue(r[ci]))),
+        );
+        return makeTableValue({ columns: [...tbl.value.columns], rows });
+      }
+      case "UNIQUE_VALUES_OF": {
+        const colName = formatRuntimeValue(await evalExpr(node.colNode, scope), false);
+        const tbl = await evalExpr(node.target, scope);
+        if (tbl.type !== "table") throw new LanguageError(`'unique values of ... in [t]' requires a table (got '${tbl.type}').`, node.line, "Evaluator", "type");
+        const ci = getTableColIndex(tbl.value, colName, node.line);
+        const out: RuntimeValue[] = [];
+        for (const r of tbl.value.rows) {
+          const cell = r[ci] ?? { type: "nothing", value: null, displayValue: "nothing" };
+          if (!out.some((e) => valuesEqual(e, cell))) out.push(cloneValue(cell));
+        }
+        return { type: "list", value: out, displayValue: formatRuntimeValue({ type: "list", value: out }) };
+      }
+      case "REMOVE_DUPLICATES": {
+        const tbl = await evalExpr(node.target, scope);
+        if (tbl.type !== "table") throw new LanguageError(`'remove duplicates from [t]' requires a table (got '${tbl.type}').`, node.line, "Evaluator", "type");
+        const out: RuntimeValue[][] = [];
+        for (const r of tbl.value.rows) {
+          const dup = out.some((prev) => prev.length === r.length && prev.every((c, ci) => valuesEqual(c, r[ci])));
+          if (!dup) out.push(r.map((c) => cloneValue(c)));
+        }
+        return makeTableValue({ columns: [...tbl.value.columns], rows: out });
+      }
+      case "GROUP_BY_GIVING": {
+        const tbl = await evalExpr(node.target, scope);
+        if (tbl.type !== "table") throw new LanguageError(`'group [t] by ...' requires a table (got '${tbl.type}').`, node.line, "Evaluator", "type");
+        const gCol = formatRuntimeValue(await evalExpr(node.groupColNode, scope), false);
+        const gIdx = getTableColIndex(tbl.value, gCol, node.line);
+        const aCol = node.aggColNode ? formatRuntimeValue(await evalExpr(node.aggColNode, scope), false) : null;
+        const aIdx = aCol !== null ? getTableColIndex(tbl.value, aCol, node.line) : gIdx;
+        const buckets = new Map<string, { key: RuntimeValue; vals: RuntimeValue[] }>();
+        for (const r of tbl.value.rows) {
+          const kv = r[gIdx] ?? { type: "nothing", value: null, displayValue: "nothing" };
+          const kk = `${kv.type}:${formatRuntimeValue(kv, false)}`;
+          let b = buckets.get(kk);
+          if (!b) {
+            b = { key: cloneValue(kv), vals: [] };
+            buckets.set(kk, b);
+          }
+          b.vals.push(r[aIdx] ?? { type: "nothing", value: null, displayValue: "nothing" });
+        }
+        const outCol = node.aggOp === "count" && !aCol ? "count" : `${node.aggOp}_${aCol ?? gCol}`;
+        const outRows: RuntimeValue[][] = [];
+        for (const b of buckets.values()) {
+          outRows.push([b.key, computeAggregate(node.aggOp, b.vals, node.line)]);
+        }
+        return makeTableValue({ columns: [gCol, outCol], rows: outRows });
+      }
+      case "COUNT_BY": {
+        const tbl = await evalExpr(node.target, scope);
+        if (tbl.type !== "table") throw new LanguageError(`'count [t] by ...' requires a table (got '${tbl.type}').`, node.line, "Evaluator", "type");
+        const gCol = formatRuntimeValue(await evalExpr(node.groupColNode, scope), false);
+        const gIdx = getTableColIndex(tbl.value, gCol, node.line);
+        const buckets = new Map<string, { key: RuntimeValue; count: number }>();
+        for (const r of tbl.value.rows) {
+          const kv = r[gIdx] ?? { type: "nothing", value: null, displayValue: "nothing" };
+          const kk = `${kv.type}:${formatRuntimeValue(kv, false)}`;
+          const b = buckets.get(kk);
+          if (b) b.count++;
+          else buckets.set(kk, { key: cloneValue(kv), count: 1 });
+        }
+        const outRows: RuntimeValue[][] = [];
+        for (const b of buckets.values()) {
+          outRows.push([b.key, { type: "int", value: b.count, displayValue: String(b.count) }]);
+        }
+        return makeTableValue({ columns: [gCol, "count"], rows: outRows });
+      }
+      case "JOIN_TABLES": {
+        const left = await evalExpr(node.left, scope);
+        const right = await evalExpr(node.right, scope);
+        if (left.type !== "table" || right.type !== "table") {
+          throw new LanguageError("'join [a] with [b] on \"id\"' requires two tables.", node.line, "Evaluator", "type");
+        }
+        const onCol = formatRuntimeValue(await evalExpr(node.onColNode, scope), false);
+        const lIdx = getTableColIndex(left.value, onCol, node.line);
+        const rIdx = getTableColIndex(right.value, onCol, node.line);
+        const rKeep = right.value.columns.map((c, ci) => ({ c, ci })).filter((x) => x.ci !== rIdx);
+        const cols = [...left.value.columns, ...rKeep.map((x) => (left.value.columns.includes(x.c) ? `${x.c}Right` : x.c))];
+        const rows: RuntimeValue[][] = [];
+        for (const lr of left.value.rows) {
+          for (const rr of right.value.rows) {
+            if (valuesEqual(lr[lIdx], rr[rIdx])) {
+              rows.push([...lr.map((c) => cloneValue(c)), ...rKeep.map((x) => cloneValue(rr[x.ci]))]);
+            }
+          }
+        }
+        return makeTableValue({ columns: cols, rows });
+      }
+      case "COMBINE_ROWS": {
+        const left = await evalExpr(node.left, scope);
+        const right = await evalExpr(node.right, scope);
+        if (left.type !== "table" || right.type !== "table") {
+          throw new LanguageError("'combine rows of [a] and [b]' requires two tables.", node.line, "Evaluator", "type");
+        }
+        const cols = [...left.value.columns];
+        for (const c of right.value.columns) {
+          if (!cols.includes(c)) cols.push(c);
+        }
+        const alignRow = (tbl: TableData, r: RuntimeValue[]): RuntimeValue[] =>
+          cols.map((c) => {
+            const ci = tbl.columns.indexOf(c);
+            return ci === -1 ? { type: "nothing", value: null, displayValue: "nothing" } : cloneValue(r[ci]);
+          });
+        const rows = [
+          ...left.value.rows.map((r) => alignRow(left.value, r)),
+          ...right.value.rows.map((r) => alignRow(right.value, r)),
+        ];
+        return makeTableValue({ columns: cols, rows });
       }
 
       case "GCD_OF": {
@@ -2205,7 +2482,22 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
 
         case "SORT_IN_PLACE": {
           const t = await evalExpr(stmt.target, scope);
-          if (t.type !== "list") throw new LanguageError(`'sort [list]' requires a list (got '${t.type}'). Use 'sorted [s]' to get a sorted list from a set.`, stmt.line, "Evaluator");
+          if (t.type === "table") {
+            if (!stmt.keyFnNode) throw new LanguageError("Expected 'by \"column\"' when sorting a table.", stmt.line, "Evaluator");
+            const colName = formatRuntimeValue(await evalExpr(stmt.keyFnNode, scope), false);
+            const ci = getTableColIndex(t.value, colName, stmt.line);
+            const desc = Boolean(stmt.descending);
+            t.value.rows.sort((a, b) => {
+              const av = a[ci];
+              const bv = b[ci];
+              if (!av || av.type === "nothing") return 1;
+              if (!bv || bv.type === "nothing") return -1;
+              const cmp = (av.value as number | string) < (bv.value as number | string) ? -1 : (av.value as number | string) > (bv.value as number | string) ? 1 : 0;
+              return desc ? -cmp : cmp;
+            });
+            break;
+          }
+          if (t.type !== "list") throw new LanguageError(`'sort [list]' requires a list or table (got '${t.type}'). Use 'sorted [s]' to get a sorted list from a set.`, stmt.line, "Evaluator");
           if (stmt.keyFnNode) {
             const keyFn = await evalExpr(stmt.keyFnNode, scope);
             if (keyFn.type !== "function") throw new LanguageError(`'sort [list] by [fn]' requires a function (got '${typeNameOf(keyFn)}').`, stmt.line, "Evaluator", "type");
@@ -2285,6 +2577,150 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
           const tableText = formatAsTable(await evalExpr(stmt.target, scope), stmt.line);
           for (const rowLine of tableText.split("\n")) {
             emitOutput(rowLine, stmt.line);
+          }
+          break;
+        }
+
+        case "ADD_ROW_TO": {
+          const rowVal = await evalExpr(stmt.rowNode, scope);
+          const tbl = await evalExpr(stmt.target, scope);
+          if (tbl.type !== "table") throw new LanguageError(`'add row ... to [t]' requires a table (got '${tbl.type}').`, stmt.line, "Evaluator", "type");
+          if (rowVal.type === "list") {
+            if (rowVal.value.length !== tbl.value.columns.length) {
+              throw new LanguageError(
+                `Row has ${rowVal.value.length} item(s), but table has ${tbl.value.columns.length} column(s) (${tbl.value.columns.join(", ")}).`,
+                stmt.line,
+                "Evaluator",
+              );
+            }
+            tbl.value.rows.push(rowVal.value.map((c) => cloneValue(c)));
+          } else if (rowVal.type === "dict") {
+            const aligned = tbl.value.columns.map((col) => {
+              const found = rowVal.value.find((e) => String(e.key.value) === col);
+              return found ? cloneValue(found.value) : { type: "nothing" as const, value: null, displayValue: "nothing" };
+            });
+            tbl.value.rows.push(aligned);
+          } else {
+            throw new LanguageError("'add row' expects a list or dictionary.", stmt.line, "Evaluator", "type");
+          }
+          break;
+        }
+
+        case "ADD_COLUMN_TO": {
+          const colName = formatRuntimeValue(await evalExpr(stmt.colNameNode, scope), false);
+          const tbl = await evalExpr(stmt.target, scope);
+          if (tbl.type !== "table") throw new LanguageError(`'add column ... to [t]' requires a table (got '${tbl.type}').`, stmt.line, "Evaluator", "type");
+          const existingIdx = tbl.value.columns.indexOf(colName);
+          const newVals: RuntimeValue[] = [];
+          for (const r of tbl.value.rows) {
+            await tick();
+            const rowScope: Scope = { vars: new Map(), parent: scope };
+            for (let ci = 0; ci < tbl.value.columns.length; ci++) {
+              const col = tbl.value.columns[ci];
+              if (/^[a-z][a-zA-Z0-9]*$/.test(col)) {
+                writeVariable(rowScope, col, cloneValue(r[ci] ?? { type: "nothing", value: null, displayValue: "nothing" }), { line: stmt.line, forceLocal: true });
+              }
+            }
+            newVals.push(cloneValue(await evalExpr(stmt.exprNode, rowScope)));
+          }
+          if (existingIdx !== -1) {
+            for (let ri = 0; ri < tbl.value.rows.length; ri++) tbl.value.rows[ri][existingIdx] = newVals[ri];
+          } else {
+            tbl.value.columns.push(colName);
+            for (let ri = 0; ri < tbl.value.rows.length; ri++) tbl.value.rows[ri].push(newVals[ri]);
+          }
+          break;
+        }
+
+        case "RENAME_COL_IN": {
+          const oldName = formatRuntimeValue(await evalExpr(stmt.oldNameNode, scope), false);
+          const newName = formatRuntimeValue(await evalExpr(stmt.newNameNode, scope), false);
+          const tbl = await evalExpr(stmt.target, scope);
+          if (tbl.type !== "table") throw new LanguageError(`'rename column ... in [t]' requires a table (got '${tbl.type}').`, stmt.line, "Evaluator", "type");
+          const ci = getTableColIndex(tbl.value, oldName, stmt.line);
+          tbl.value.columns[ci] = newName;
+          break;
+        }
+
+        case "DROP_COL_FROM": {
+          const colName = formatRuntimeValue(await evalExpr(stmt.colNameNode, scope), false);
+          const tbl = await evalExpr(stmt.target, scope);
+          if (tbl.type !== "table") throw new LanguageError(`'drop column ... from [t]' requires a table (got '${tbl.type}').`, stmt.line, "Evaluator", "type");
+          const ci = getTableColIndex(tbl.value, colName, stmt.line);
+          tbl.value.columns.splice(ci, 1);
+          for (const r of tbl.value.rows) r.splice(ci, 1);
+          break;
+        }
+
+        case "SAVE_AS_CSV": {
+          const tbl = await evalExpr(stmt.target, scope);
+          if (tbl.type !== "table") throw new LanguageError(`'save [t] as csv' requires a table (got '${tbl.type}').`, stmt.line, "Evaluator", "type");
+          const csvText = tableToCsv(tbl.value);
+          if (onSaveCsv) onSaveCsv("table.csv", csvText);
+          else emitOutput(csvText, stmt.line);
+          break;
+        }
+
+        case "SHOW_CHART": {
+          const val1 = await evalExpr(stmt.target, scope);
+          const val2 = stmt.target2 ? await evalExpr(stmt.target2, scope) : null;
+          const title = stmt.titleNode ? formatRuntimeValue(await evalExpr(stmt.titleNode, scope), false) : undefined;
+          const xLabel = stmt.xLabelNode ? formatRuntimeValue(await evalExpr(stmt.xLabelNode, scope), false) : undefined;
+          const yLabel = stmt.yLabelNode ? formatRuntimeValue(await evalExpr(stmt.yLabelNode, scope), false) : undefined;
+          const color = stmt.colorNode ? formatRuntimeValue(await evalExpr(stmt.colorNode, scope), false) : undefined;
+          const bins = stmt.binsNode ? Number(convertToInt(await evalExpr(stmt.binsNode, scope), stmt.line).value) : undefined;
+
+          const toNums = (v: RuntimeValue, label: string): number[] => {
+            if (v.type !== "list") throw new LanguageError(`${label} requires a list of numbers (got '${v.type}').`, stmt.line, "Evaluator", "type");
+            if (v.value.length === 0) throw new LanguageError(`${label} cannot be empty.`, stmt.line, "Evaluator");
+            const out: number[] = [];
+            for (const it of v.value) {
+              if (!isNumeric(it)) throw new LanguageError(`${label} must contain only numbers (found '${it.type}').`, stmt.line, "Evaluator", "type");
+              out.push(it.value);
+            }
+            return out;
+          };
+
+          const payload: ChartPayload = { kind: stmt.kind, title, xLabel, yLabel, color, bins };
+          if (stmt.kind === "bar" || stmt.kind === "pie") {
+            if (val1.type === "dict") {
+              if (val1.value.length === 0) throw new LanguageError(`Cannot draw ${stmt.kind} chart from an empty dictionary.`, stmt.line, "Evaluator");
+              payload.labels = val1.value.map((e) => formatRuntimeValue(e.key, false));
+              payload.values = val1.value.map((e) => {
+                if (!isNumeric(e.value)) throw new LanguageError(`${stmt.kind} chart dictionary values must be numbers (found '${e.value.type}').`, stmt.line, "Evaluator", "type");
+                return e.value.value;
+              });
+            } else if (val1.type === "list") {
+              payload.values = toNums(val1, `${stmt.kind} chart`);
+              payload.labels = payload.values.map((_, i) => String(i + 1));
+            } else {
+              throw new LanguageError(`${stmt.kind} chart expects a dictionary or list of numbers (got '${val1.type}').`, stmt.line, "Evaluator", "type");
+            }
+          } else if (stmt.kind === "histogram" || stmt.kind === "boxplot") {
+            payload.values = toNums(val1, `${stmt.kind} chart`);
+          } else if (stmt.kind === "line" || stmt.kind === "scatter") {
+            if (val2) {
+              const xs = toNums(val1, `${stmt.kind} X values`);
+              const ys = toNums(val2, `${stmt.kind} Y values`);
+              if (xs.length !== ys.length) throw new LanguageError(`${stmt.kind} chart needs two lists of the same length (got ${xs.length} and ${ys.length}).`, stmt.line, "Evaluator");
+              payload.xs = xs;
+              payload.ys = ys;
+            } else {
+              const ys = toNums(val1, `${stmt.kind} chart`);
+              payload.xs = ys.map((_, i) => i + 1);
+              payload.ys = ys;
+            }
+          } else if (stmt.kind === "heatmap") {
+            if (val1.type !== "list" || val1.value.length === 0) {
+              throw new LanguageError("Heatmap expects a non-empty 2D list of numbers.", stmt.line, "Evaluator", "type");
+            }
+            payload.matrix = val1.value.map((row, ri) => toNums(row, `Heatmap row ${ri + 1}`));
+          }
+
+          if (onShowChart) {
+            onShowChart(payload);
+          } else {
+            emitOutput(`[Chart: ${stmt.kind}${title ? ` - ${title}` : ""}]`, stmt.line);
           }
           break;
         }

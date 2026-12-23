@@ -1207,3 +1207,151 @@ try {
     expect(errRes.output).toEqual(["notFound: missing file", "alwaysRan"]);
   });
 });
+
+describe("Arios v14 (Phase 2): Tables, CSV & Pure SVG Charts", () => {
+  it("gates data and charts keywords behind 'use' and keeps words free as variables beforehand", async () => {
+    const freeVars = await run(`
+head = 1
+tail = 2
+bar = 3
+piechart = 4
+titled = 5
+label = "x"
+print(head, tail, bar, piechart, titled, label)
+`);
+    expect(freeVars.ok, freeVars.error?.message).toBe(true);
+    expect(freeVars.output).toEqual(["1 2 3 4 5 x"]);
+
+    const noData = await run('t = load sample "cities"');
+    expect(noData.ok).toBe(false);
+    expect(noData.error?.message).toMatch(/needs: use data/i);
+
+    const noCharts = await run('show {"A": 1} as piechart');
+    expect(noCharts.ok).toBe(false);
+    expect(noCharts.error?.message).toMatch(/needs: use charts/i);
+  });
+
+  it("supports sample datasets, CSV parsing/export, and all table operations", async () => {
+    const r = await run(`
+use data
+t = load sample "grades"
+print(type of [t], columns of [t], size of [t])
+print(size of [head of [t] 2], size of [tail of [t] 2])
+print(row 1 of [t])
+print(unique values of "city" in [t])
+hi = rows of [t] where score >= 90
+print(column "name" of [hi])
+sel = select "name", "score" from [hi]
+print(columns of [sel])
+add column "passed" to [t] as score >= 80
+print(columns of [t])
+rename column "passed" to "ok" in [t]
+drop column "ok" from [t]
+sort [t] by "score" descending
+print(first of [column "name" of [t]])
+g = group [t] by "city" giving average of "score"
+print(columns of [g], size of [g])
+cnt = count [t] by "city"
+print(columns of [cnt])
+desc = describe [t]
+print(columns of [desc])
+a = table from [[{"id": 1, "name": "Asha"}, {"id": 2, "name": "Ravi"}]]
+b = table from [[{"id": 1, "score": 95}]]
+j = join [a] with [b] on "id"
+print(columns of [j], size of [j])
+comb = combine rows of [head of [a] 1] and [tail of [a] 1]
+print(size of [comb])
+emptyTbl = table with columns "x", "y"
+add row [[1, nothing]] to [emptyTbl]
+add row [[1, nothing]] to [emptyTbl]
+add row [[2, 10]] to [emptyTbl]
+print(missing in [emptyTbl], size of [remove duplicates from [emptyTbl]], size of [drop missing from [emptyTbl]])
+filledTbl = fill missing in [emptyTbl] with 0
+print(missing in [filledTbl])
+show [filledTbl] as table
+show {"a": 1} as table
+show {5, 6} as table
+`);
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output).toContain('table ["name", "subject", "score", "city"] [6, 4]');
+    expect(r.output).toContain("[2, 4] [2, 4]");
+    expect(r.output).toContain('["Delhi", "Mumbai", "Pune"]');
+    expect(r.output).toContain('["Asha", "Zoe"]');
+    expect(r.output).toContain("Zoe");
+    expect(r.output).toContain('["city", "average_score"] [3, 2]');
+    expect(r.output).toContain('["id", "name", "score"] [1, 3]');
+    expect(r.output).toContain("[2, 2]");
+    expect(r.output).toContain("2 [2, 2] [1, 2]");
+    expect(r.output).toContain("0");
+
+    let pickedCalled = false;
+    let savedCsv = "";
+    const csvRes = await run(
+      `
+use data
+t = load csv
+print(missing in [t], column "val" of [t])
+save [t] as csv
+`,
+      {
+        onPickCsv: async () => {
+          pickedCalled = true;
+          return 'name,val\n"Asha, Jr",10\nRavi,\nMaya,3.5';
+        },
+        onSaveCsv: (_fn, text) => {
+          savedCsv = text;
+        },
+      },
+    );
+    expect(pickedCalled).toBe(true);
+    expect(csvRes.ok, csvRes.error?.message).toBe(true);
+    expect(csvRes.output).toEqual(["1 [10, nothing, 3.5]"]);
+    expect(savedCsv).toContain('"Asha, Jr",10');
+
+    expect((await run('use data\nt = load sample "mars"')).error?.message).toMatch(/Unknown sample dataset/i);
+    expect((await run('use data\nt = load sample "cities"\nc = column "nope" of [t]')).error?.message).toMatch(/not found/i);
+  });
+
+  it("emits payloads for all 7 chart types including 10,000-point datasets and validates chart data", async () => {
+    const captured: Array<{ kind: string; title?: string; len?: number }> = [];
+    const r = await run(
+      `
+use charts
+show {"A": 3, "B": 5} as bar graph titled "Bars" x label "K" y label "V" colored "#38bdf8"
+show {"X": 2, "Y": 8} as piechart titled "Pie"
+show [[1, 2, 2, 3, 4, 5]] as histogram with 3 bins titled "Hist"
+show [[1, 2, 3]] and [[2, 4, 3]] as line graph titled "Line"
+show [[1, 2, 3]] and [[3, 1, 2]] as scatter plot titled "Scatter"
+show [[1, 2, 3, 4, 5]] as box plot titled "Box"
+show [[[1, 2], [3, 4]]] as heatmap titled "Heat"
+xs = numbers from 1 to 10000
+ys = each x in [xs] give (x % 50)
+show [xs] and [ys] as scatter plot titled "Big10k"
+`,
+      {
+        onShowChart: (payload) => {
+          captured.push({
+            kind: payload.kind,
+            title: payload.title,
+            len: payload.xs?.length ?? payload.values?.length ?? payload.matrix?.length,
+          });
+        },
+      },
+    );
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(captured).toEqual([
+      { kind: "bar", title: "Bars", len: 2 },
+      { kind: "pie", title: "Pie", len: 2 },
+      { kind: "histogram", title: "Hist", len: 6 },
+      { kind: "line", title: "Line", len: 3 },
+      { kind: "scatter", title: "Scatter", len: 3 },
+      { kind: "boxplot", title: "Box", len: 5 },
+      { kind: "heatmap", title: "Heat", len: 2 },
+      { kind: "scatter", title: "Big10k", len: 10000 },
+    ]);
+
+    expect((await run('use charts\nshow "bad" as histogram')).error?.message).toMatch(/list of numbers/i);
+    expect((await run("use charts\nshow [[1, 2]] and [[1]] as line graph")).error?.message).toMatch(/same length/i);
+    expect((await run("use charts\nshow [[]] as bar graph")).error?.message).toMatch(/empty/i);
+  });
+});

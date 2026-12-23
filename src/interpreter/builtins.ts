@@ -1,5 +1,6 @@
 import { LanguageError } from "./errors.js";
-import type { DeclaredType, DictEntry, FunctionValueData, GeneratorState, RuntimeValue, TimerState } from "./types.js";
+import { formatTableText } from "./tableUtils.js";
+import type { DeclaredType, DictEntry, FunctionValueData, GeneratorState, RuntimeValue, TableData, TimerState } from "./types.js";
 
 // ---------------------------------------------------------------------------
 // CENTRALIZED BOOLEAN BEHAVIOUR (keep in one place!)
@@ -27,6 +28,7 @@ export const BOOL_MODE = {
     if (val.type === "list") return val.value.length > 0;
     if (val.type === "set") return val.value.length > 0;
     if (val.type === "dict") return val.value.length > 0;
+    if (val.type === "table") return val.value.rows.length > 0;
     if (val.type === "bool") return val.value;
     return false;
   },
@@ -72,13 +74,14 @@ export function hashableKey(val: RuntimeValue, label: string, line: number): str
 export function formatRuntimeValue(
   val: {
     type: RuntimeValue["type"];
-    value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | FunctionValueData | GeneratorState | TimerState;
+    value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | TableData | FunctionValueData | GeneratorState | TimerState;
     displayValue?: string;
   },
   inContainer = false,
   seen: Set<object> = new Set(),
 ): string {
   if (val.type === "nothing") return "nothing";
+  if (val.type === "table") return formatTableText(val.value as TableData);
   if (val.type === "function") return val.displayValue ?? `<function ${(val.value as FunctionValueData).name}>`;
   if (val.type === "generator") return `<generator #${(val.value as GeneratorState).id}>`;
   if (val.type === "timer") return `<timer #${(val.value as TimerState).id}>`;
@@ -118,10 +121,11 @@ export function formatRuntimeValue(
 
 export function formatDisplayValue(
   dataType: RuntimeValue["type"],
-  value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | FunctionValueData | GeneratorState | TimerState,
+  value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | TableData | FunctionValueData | GeneratorState | TimerState,
   raw?: string,
 ): string {
   if (dataType === "nothing") return "nothing";
+  if (dataType === "table") return formatTableText(value as TableData);
   if (dataType === "function") return `<function ${(value as FunctionValueData).name}>`;
   if (dataType === "generator") return `<generator #${(value as GeneratorState).id}>`;
   if (dataType === "timer") return `<timer #${(value as TimerState).id}>`;
@@ -173,6 +177,7 @@ export function cloneValue(val: RuntimeValue): RuntimeValue {
   if (val.type === "list") return { type: "list", value: val.value, displayValue: formatRuntimeValue(val) };
   if (val.type === "set") return { type: "set", value: val.value, keys: val.keys, displayValue: formatRuntimeValue(val) };
   if (val.type === "dict") return { type: "dict", value: val.value, displayValue: formatRuntimeValue(val) };
+  if (val.type === "table") return { type: "table", value: val.value, displayValue: formatTableText(val.value) };
   if (val.type === "int") return { type: "int", value: val.value, displayValue: val.displayValue };
   if (val.type === "float") return { type: "float", value: val.value, displayValue: val.displayValue };
   if (val.type === "str") return { type: "str", value: val.value, displayValue: val.displayValue };
@@ -216,6 +221,11 @@ export function deepCopyValue(val: RuntimeValue, seen: Map<object, RuntimeValue>
     }
     copyNode.displayValue = formatRuntimeValue(copyNode);
     return copyNode;
+  }
+  if (val.type === "table") {
+    const copiedRows = val.value.rows.map((r) => r.map((cell) => deepCopyValue(cell, seen)));
+    const tbl: TableData = { columns: [...val.value.columns], rows: copiedRows };
+    return { type: "table", value: tbl, displayValue: formatTableText(tbl) };
   }
   return cloneValue(val);
 }
@@ -275,6 +285,15 @@ export function valuesEqual(left: RuntimeValue, right: RuntimeValue, seen: Set<o
     seen.delete(left.value);
     seen.delete(right.value);
     return allMatch;
+  }
+  if (left.type === "table" && right.type === "table") {
+    if (left.value === right.value) return true;
+    if (left.value.columns.length !== right.value.columns.length) return false;
+    if (!left.value.columns.every((c, i) => c === right.value.columns[i])) return false;
+    if (left.value.rows.length !== right.value.rows.length) return false;
+    return left.value.rows.every((r, ri) =>
+      r.every((cell, ci) => valuesEqual(cell, right.value.rows[ri][ci], seen)),
+    );
   }
   if (isNumeric(left) && isNumeric(right)) return left.value === right.value;
   return left.type === right.type && left.value === right.value;
@@ -667,6 +686,7 @@ export function typeNameOf(val: RuntimeValue): string {
   if (val.type === "list") return "list";
   if (val.type === "set") return "set";
   if (val.type === "dict") return "dictionary";
+  if (val.type === "table") return "table";
   if (val.type === "function") return "function";
   if (val.type === "generator") return "generator";
   if (val.type === "timer") return "timer";
@@ -682,14 +702,36 @@ export function matchesDeclaredType(val: RuntimeValue, declared: DeclaredType): 
   if (declared === "list") return val.type === "list";
   if (declared === "set") return val.type === "set";
   if (declared === "dictionary") return val.type === "dict";
+  if (declared === "table") return val.type === "table";
   if (declared === "function") return val.type === "function";
   if (declared === "truth") return val.type === "bool" || (val.type === "int" && (val.value === 0 || val.value === 1));
   return false;
 }
 
 export function formatAsTable(gridVal: RuntimeValue, line: number): string {
+  if (gridVal.type === "table") {
+    return formatTableText(gridVal.value);
+  }
+  if (gridVal.type === "dict") {
+    const tbl: TableData = {
+      columns: ["key", "value"],
+      rows: gridVal.value.map((e) => [e.key, e.value]),
+    };
+    return formatTableText(tbl);
+  }
+  if (gridVal.type === "set") {
+    const tbl: TableData = {
+      columns: ["value"],
+      rows: gridVal.value.map((item) => [item]),
+    };
+    return formatTableText(tbl);
+  }
   if (gridVal.type !== "list") {
-    throw new LanguageError(`'show ... as table' requires a list of lists (got '${gridVal.type}').`, line, "Evaluator");
+    throw new LanguageError(
+      `'show ... as table' requires a table, list, dictionary, or set (got '${gridVal.type}').`,
+      line,
+      "Evaluator",
+    );
   }
   if (gridVal.value.length === 0) return "(empty table)";
   const rows: string[][] = gridVal.value.map((r) =>

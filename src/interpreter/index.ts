@@ -5,6 +5,8 @@ export { KEYWORDS, validateCamelCase } from "./keywords.js";
 export { decodeEscape, tokenize } from "./lexer.js";
 export { parse, parseExpressionTokens } from "./parser.js";
 export type {
+  ChartKind,
+  ChartPayload,
   ErrorInfo,
   ErrorStage,
   EvaluateResult,
@@ -17,6 +19,7 @@ export type {
   RuntimeValue,
   StepInfo,
   StmtNode,
+  TableData,
   Token,
   VariableSnapshot,
 } from "./types.js";

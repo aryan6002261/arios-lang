@@ -100,6 +100,29 @@ export interface DictEntry {
   value: RuntimeValue;
 }
 
+export interface TableData {
+  columns: string[];
+  rows: RuntimeValue[][];
+}
+
+export type TableAggOp = "average" | "sum" | "count" | "smallest" | "largest" | "median";
+
+export type ChartKind = "bar" | "pie" | "histogram" | "line" | "scatter" | "boxplot" | "heatmap";
+
+export interface ChartPayload {
+  kind: ChartKind;
+  values?: number[];
+  labels?: string[];
+  xs?: number[];
+  ys?: number[];
+  matrix?: number[][];
+  bins?: number;
+  title?: string;
+  xLabel?: string;
+  yLabel?: string;
+  color?: string;
+}
+
 export type DeclaredType =
   | "integer"
   | "decimal"
@@ -108,6 +131,7 @@ export type DeclaredType =
   | "list"
   | "set"
   | "dictionary"
+  | "table"
   | "function"
   | "truth";
 
@@ -150,6 +174,7 @@ export type RuntimeValue =
   | { type: "list"; value: RuntimeValue[]; displayValue: string }
   | { type: "set"; value: RuntimeValue[]; keys: Set<string>; displayValue: string }
   | { type: "dict"; value: DictEntry[]; displayValue: string }
+  | { type: "table"; value: TableData; displayValue: string }
   | { type: "function"; value: FunctionValueData; displayValue: string }
   | { type: "generator"; value: GeneratorState; displayValue: string }
   | { type: "timer"; value: TimerState; displayValue: string };
@@ -158,7 +183,7 @@ export interface VariableCell {
   name: string;
   address: number;
   type: RuntimeValue["type"];
-  value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | FunctionValueData | GeneratorState | TimerState;
+  value: number | string | boolean | null | RuntimeValue[] | DictEntry[] | TableData | FunctionValueData | GeneratorState | TimerState;
   keys?: Set<string>;
   isConstant?: boolean;
   declaredType?: DeclaredType;
@@ -211,6 +236,10 @@ export interface RunOptions {
   onStep?: ((info: StepInfo) => Promise<void>) | null;
   onLoadImport?: ((req: ImportRequest) => Promise<string>) | null;
   onConfirmImportUrl?: ((url: string) => Promise<boolean>) | null;
+  onPickCsv?: (() => Promise<string>) | null;
+  onLoadCsvUrl?: ((url: string) => Promise<string>) | null;
+  onSaveCsv?: ((filename: string, csvText: string) => void) | null;
+  onShowChart?: ((payload: ChartPayload) => void) | null;
   shouldStop?: () => boolean;
   yieldToUI?: boolean;
   practiceMode?: boolean;
@@ -409,6 +438,26 @@ export type ExprNode =
   | { type: "GCD_OF"; a: ExprNode; b: ExprNode; line: number }
   | { type: "FACTORIAL_OF"; n: ExprNode; line: number }
   | { type: "DIGITS_OF"; n: ExprNode; line: number }
+  | { type: "LOAD_CSV_FILE"; line: number }
+  | { type: "LOAD_CSV_URL"; url: string; line: number }
+  | { type: "LOAD_SAMPLE"; nameNode: ExprNode; line: number }
+  | { type: "TABLE_FROM"; listNode: ExprNode; line: number }
+  | { type: "TABLE_WITH_COLS"; colNodes: ExprNode[]; line: number }
+  | { type: "HEAD_OF"; target: ExprNode; countNode: ExprNode | null; line: number }
+  | { type: "TAIL_OF"; target: ExprNode; countNode: ExprNode | null; line: number }
+  | { type: "COLUMNS_OF"; target: ExprNode; line: number }
+  | { type: "DESCRIBE_TABLE"; target: ExprNode; line: number }
+  | { type: "ROWS_WHERE"; target: ExprNode; condNode: ExprNode; line: number }
+  | { type: "SELECT_COLS"; colNodes: ExprNode[]; target: ExprNode; line: number }
+  | { type: "MISSING_IN"; target: ExprNode; line: number }
+  | { type: "DROP_MISSING"; target: ExprNode; line: number }
+  | { type: "FILL_MISSING"; target: ExprNode; fillNode: ExprNode; line: number }
+  | { type: "UNIQUE_VALUES_OF"; colNode: ExprNode; target: ExprNode; line: number }
+  | { type: "REMOVE_DUPLICATES"; target: ExprNode; line: number }
+  | { type: "GROUP_BY_GIVING"; target: ExprNode; groupColNode: ExprNode; aggOp: TableAggOp; aggColNode: ExprNode | null; line: number }
+  | { type: "COUNT_BY"; target: ExprNode; groupColNode: ExprNode; line: number }
+  | { type: "JOIN_TABLES"; left: ExprNode; right: ExprNode; onColNode: ExprNode; line: number }
+  | { type: "COMBINE_ROWS"; left: ExprNode; right: ExprNode; line: number }
   | { type: "CALL"; name: string; callee?: ExprNode; args: ExprNode[]; callArgs?: CallArg[]; line: number };
 
 export type MutationTargetNode = Extract<ExprNode, { type: "VAR_REF" | "INDEX" }>;
@@ -484,6 +533,12 @@ export type StmtNode =
   | { type: "PUT"; parts: CompiledPutPart[]; noNewline?: boolean; line: number }
   | { type: "CLEAR_OUTPUT"; line: number }
   | { type: "SHOW_TABLE"; target: ExprNode; line: number }
+  | { type: "SHOW_CHART"; kind: ChartKind; target: ExprNode; target2?: ExprNode | null; binsNode?: ExprNode | null; titleNode?: ExprNode | null; xLabelNode?: ExprNode | null; yLabelNode?: ExprNode | null; colorNode?: ExprNode | null; line: number }
+  | { type: "ADD_ROW_TO"; rowNode: ExprNode; target: MutationTargetNode; line: number }
+  | { type: "ADD_COLUMN_TO"; colNameNode: ExprNode; target: MutationTargetNode; exprNode: ExprNode; line: number }
+  | { type: "RENAME_COL_IN"; oldNameNode: ExprNode; newNameNode: ExprNode; target: MutationTargetNode; line: number }
+  | { type: "DROP_COL_FROM"; colNameNode: ExprNode; target: MutationTargetNode; line: number }
+  | { type: "SAVE_AS_CSV"; target: ExprNode; line: number }
   | { type: "WAIT_SECONDS"; secondsNode: ExprNode; line: number }
   | { type: "RAISE"; messageNode: ExprNode; kindNode?: ExprNode | null; line: number }
   | { type: "JUMP_LABEL"; label: string; line: number }
@@ -503,7 +558,7 @@ export type StmtNode =
   | { type: "SWAP_IN_LIST"; iNode: ExprNode; jNode: ExprNode; target: MutationTargetNode; line: number }
   | { type: "SWAP_VARS"; aName: string; bName: string; line: number }
   | { type: "CLEAR_TARGET"; target: MutationTargetNode; line: number }
-  | { type: "SORT_IN_PLACE"; target: MutationTargetNode; descending?: boolean; keyFnNode?: ExprNode | null; line: number }
+  | { type: "SORT_IN_PLACE"; target: MutationTargetNode; descending?: boolean; keyFnNode?: ExprNode | null; byColNode?: ExprNode | null; line: number }
   | { type: "REVERSE_IN_PLACE"; target: MutationTargetNode; line: number }
   | { type: "INC_DEC"; name: string; op: "++" | "--"; line: number }
   | FuncDefNode

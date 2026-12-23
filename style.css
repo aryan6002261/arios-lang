@@ -309,6 +309,20 @@
   color: #9a3412;
 }
 
+.type-table {
+  background-color: #ccfbf1;
+  color: #115e59;
+}
+
+.arios-chart-card {
+  background-color: #0b1220;
+}
+
+.arios-chart-svg {
+  display: block;
+  max-width: 100%;
+}
+
 .helper-match-card {
   border-color: #e2e8f0;
   transition: border-color 0.15s ease;

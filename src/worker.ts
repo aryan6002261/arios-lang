@@ -1,11 +1,12 @@
 import { runProgramAsync } from "./interpreter/index.js";
-import type { RunResult, StepInfo } from "./interpreter/index.js";
+import type { ChartPayload, RunResult, StepInfo } from "./interpreter/index.js";
 
 export type WorkerIncomingMessage =
   | { type: "run"; code: string; stepMode: boolean; practiceMode?: boolean }
   | { type: "inputResponse"; id: number; value: string }
   | { type: "confirmImportResponse"; id: number; allowed: boolean }
   | { type: "loadImportResponse"; id: number; source?: string; error?: string }
+  | { type: "pickCsvResponse"; id: number; csv?: string; error?: string }
   | { type: "stepNext" }
   | { type: "stepContinue" };
 
@@ -15,6 +16,9 @@ export type WorkerOutgoingMessage =
   | { type: "inputRequest"; id: number; beforeText: string; afterText: string; varName: string }
   | { type: "confirmImportUrl"; id: number; url: string }
   | { type: "loadImport"; id: number; target: string; isUrl: boolean; key: string }
+  | { type: "pickCsv"; id: number }
+  | { type: "saveCsv"; filename: string; csvText: string }
+  | { type: "showChart"; payload: ChartPayload }
   | { type: "step"; info: StepInfo }
   | { type: "done"; result: RunResult };
 
@@ -28,6 +32,7 @@ const workerScope = self as unknown as WorkerScope;
 const pendingInputs = new Map<number, (value: string) => void>();
 const pendingConfirm = new Map<number, (allowed: boolean) => void>();
 const pendingImport = new Map<number, { resolve: (source: string) => void; reject: (err: Error) => void }>();
+const pendingCsv = new Map<number, { resolve: (csv: string) => void; reject: (err: Error) => void }>();
 let pendingStepResolve: (() => void) | null = null;
 let stepMode = false;
 let nextId = 1;
@@ -59,6 +64,16 @@ workerScope.onmessage = (event: MessageEvent<WorkerIncomingMessage>): void => {
       pendingImport.delete(msg.id);
       if (msg.error) entry.reject(new Error(msg.error));
       else entry.resolve(msg.source ?? "");
+    }
+    return;
+  }
+
+  if (msg.type === "pickCsvResponse") {
+    const entry = pendingCsv.get(msg.id);
+    if (entry) {
+      pendingCsv.delete(msg.id);
+      if (msg.error) entry.reject(new Error(msg.error));
+      else entry.resolve(msg.csv ?? "");
     }
     return;
   }
@@ -115,6 +130,19 @@ workerScope.onmessage = (event: MessageEvent<WorkerIncomingMessage>): void => {
           pendingImport.set(id, { resolve, reject });
           workerScope.postMessage({ type: "loadImport", id, target, isUrl, key });
         });
+      },
+      onPickCsv(): Promise<string> {
+        return new Promise<string>((resolve, reject) => {
+          const id = nextId++;
+          pendingCsv.set(id, { resolve, reject });
+          workerScope.postMessage({ type: "pickCsv", id });
+        });
+      },
+      onSaveCsv(filename: string, csvText: string): void {
+        workerScope.postMessage({ type: "saveCsv", filename, csvText });
+      },
+      onShowChart(payload: ChartPayload): void {
+        workerScope.postMessage({ type: "showChart", payload });
       },
       onStep: msg.stepMode
         ? async (info: StepInfo): Promise<void> => {

@@ -29,7 +29,11 @@
           Examples:
         </label>
         <select id="example-select" class="form-select form-select-sm example-select">
-          <optgroup label="Working Examples (Arios v13)">
+          <optgroup label="Working Examples (Arios v14)">
+            <option value="csvChartsDemo">CSV &amp; Sample Analysis with Charts (v14)</option>
+            <option value="v14TablesDemo">v14 Tables: filter, describe, sort, missing</option>
+            <option value="v14ChartsDemo">v14 Pure SVG Charts (all 6 types + heatmap)</option>
+            <option value="v14LargeChart">v14 10,000-Point Fast SVG Line Graph</option>
             <option value="functionToolkit">Function Toolkit (closures, defaults, spread, map/filter/reduce)</option>
             <option value="patternCalc">Pattern-Matching Calculator (extended choose)</option>
             <option value="v13ScopeTypes">Scope, Constants, Typed Vars &amp; Enum</option>
@@ -131,6 +135,11 @@
             <option value="errMissingDo">Fail: missing 'do' in loop</option>
             <option value="errMissingThen">Fail: missing 'then' in if</option>
             <option value="errAssignInCond">Fail: '=' instead of '=='</option>
+            <option value="errDataNeedsUse">Fail: 'load sample' needs use data</option>
+            <option value="errChartsNeedsUse">Fail: 'piechart' needs use charts</option>
+            <option value="errUnknownSample">Fail: unknown sample dataset</option>
+            <option value="errMissingTableCol">Fail: missing table column</option>
+            <option value="errBadChartData">Fail: invalid chart data</option>
             <option value="errDivZero">Fail: divide by zero</option>
             <option value="errRecursion">Fail: infinite recursion</option>
             <option value="errUndefined">Fail: unknown variable</option>
@@ -409,7 +418,7 @@
                     (33 total).</td>
                 </tr>
                 <tr>
-                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v13</span></td>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v13</span></td>
                   <td class="pe-3"><strong>Phase 1 — Functions &amp; Core Language:</strong> functions as values,
                     inline arrows (<code>x =&gt; x * 2</code>, braced multiline), closures, default parameters,
                     <code>...rest</code>/spread, named arguments, multiple return values, <code>map/filter/reduce</code>,
@@ -422,6 +431,25 @@
                     <code>finally</code>, keyword groups (<code>use &lt;group&gt;</code> / <code>use all</code>), and
                     the <strong>Practice Mode</strong> toggle. Kept <code>class</code>, <code>object</code>,
                     <code>self</code>, <code>this</code>, <code>extends</code>, and <code>super</code> unreserved.</td>
+                </tr>
+                <tr>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v14</span></td>
+                  <td class="pe-3"><strong>Phase 2 — Data, Tables, CSV &amp; SVG Charts:</strong> optional keyword
+                    groups <code>data</code> and <code>charts</code> (words stay free as variables until
+                    <code>use data</code> / <code>use charts</code>). Added <code>table</code> type, built-in samples
+                    (<code>iris</code>, <code>grades</code>, <code>cities</code>), <code>load csv</code> (file picker
+                    &amp; URL with CORS error), <code>table from</code> / <code>table with columns</code>,
+                    <code>head/tail/columns/size of</code>, <code>describe</code>, <code>rows of ... where</code>,
+                    <code>select</code>, <code>sort ... by</code>, <code>add row</code>, <code>add column ... as</code>,
+                    <code>rename/drop column</code>, <code>missing/drop missing/fill missing</code>,
+                    <code>unique values of</code>, <code>remove duplicates from</code>,
+                    <code>group ... by ... giving</code>, <code>count ... by</code>, <code>join ... on</code>,
+                    <code>combine rows of</code>, <code>save ... as csv</code>, extended
+                    <code>show ... as table</code>, and pure SVG charts (<code>bar graph</code>,
+                    <code>piechart</code>, <code>histogram</code>, <code>line graph</code>, <code>scatter plot</code>,
+                    <code>box plot</code>, <code>heatmap</code>) with <code>titled</code> / <code>x label</code> /
+                    <code>y label</code> / <code>colored</code>, fast 10,000-point downsampling, and
+                    <strong>Download image</strong> export. Added 2 tutorial lessons (38 total).</td>
                 </tr>
               </tbody>
             </table>

@@ -1,4 +1,43 @@
 export const EXAMPLES: Record<string, string> = {
+  csvChartsDemo: `use data, charts
+t = load sample "grades"
+show [t] as table
+summary = group [t] by "city" giving average of "score"
+show [summary] as table
+cityNames = column "city" of [summary]
+cityScores = column "average_score" of [summary]
+chartData = dictionary of [zip [cityNames] and [cityScores]]
+show [chartData] as bar graph titled "Average Score by City" x label "City" y label "Score" colored "#38bdf8"`,
+
+  v14TablesDemo: `use data
+t = load sample "cities"
+add column "bigCity" to [t] as population >= 10000
+print(columns of [t], size of [t])
+show [head of [t] 3] as table
+show [describe [t]] as table
+warm = rows of [t] where temp >= 30
+print(column "city" of [warm])
+sort [t] by "population" descending
+print(column "city" of [t])
+clean = table with columns "id", "val"
+add row [[1, nothing]] to [clean]
+add row [[2, 42]] to [clean]
+print(missing in [clean])
+show [fill missing in [clean] with 0] as table`,
+
+  v14ChartsDemo: `use charts
+show {"Math": 40, "Science": 35, "Art": 25} as piechart titled "Study Split"
+show [[1, 2, 2, 3, 4, 4, 4, 5, 6]] as histogram with 4 bins titled "Scores Distribution" colored "#10b981"
+show [[1, 2, 3, 4, 5]] and [[2, 4, 3, 7, 8]] as line graph titled "Weekly Progress" x label "Week" y label "Points"
+show [[1, 2, 3, 4, 5]] and [[3, 1, 5, 4, 6]] as scatter plot titled "Study vs Score" colored "#f59e0b"
+show [[10, 12, 15, 18, 22, 28, 35]] as box plot titled "Spread"
+show [[[1, 2, 3], [4, 5, 6], [2, 8, 4]]] as heatmap titled "Grid Heatmap"`,
+
+  v14LargeChart: `use charts
+xs = numbers from 1 to 10000
+ys = each x in [xs] give (x % 97)
+show [xs] and [ys] as line graph titled "10,000 Point Fast SVG Line" x label "Index" y label "Value" colored "#8b5cf6"`,
+
   v11Showcase: `nums = [3, 1, 2, 3]
 add 4 to [nums] at 1
 put after add: [nums]
@@ -743,6 +782,25 @@ yield 5`,
 
   errRaiseError: `<-- Fail: uncaught raise stops with line number -->
 raise "something went wrong"`,
+
+  errDataNeedsUse: `<-- Fail: data group keyword used without 'use data' -->
+t = load sample "cities"`,
+
+  errChartsNeedsUse: `<-- Fail: charts group keyword used without 'use charts' -->
+show {"A": 1, "B": 2} as piechart`,
+
+  errUnknownSample: `<-- Fail: unknown built-in sample dataset name -->
+use data
+t = load sample "mars"`,
+
+  errMissingTableCol: `<-- Fail: selecting a column that does not exist -->
+use data
+t = load sample "cities"
+c = column "missingCol" of [t]`,
+
+  errBadChartData: `<-- Fail: chart expects numeric list data -->
+use charts
+show "not a list" as histogram`,
 
   errDivZero: `<-- Fail: divide by zero -->
 share(amt, people) = amt / people
