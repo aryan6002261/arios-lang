@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Documented safety and resource limits in Arios (.ars)." />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <title>Known Limits — Arios (.ars)</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body class="bg-body-tertiary">
+  <header class="bg-white border-bottom shadow-sm">
+    <div class="container py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div>
+        <h1 class="h4 mb-0 fw-bold">Known Limits &amp; Safety</h1>
+        <p class="text-body-secondary small mb-0">Every limit is designed to keep your browser responsive and safe.</p>
+      </div>
+      <a href="index.html" class="btn btn-primary btn-sm">Back to Playground</a>
+    </div>
+  </header>
+  <main class="container py-4">
+    <div class="card shadow-sm mb-4">
+      <div class="table-responsive">
+        <table class="table table-hover mb-0 align-middle">
+          <thead class="table-light">
+            <tr>
+              <th class="ps-3">Limit</th>
+              <th>Maximum</th>
+              <th class="pe-3">Why it exists</th>
+            </tr>
+          </thead>
+          <tbody id="limits-body"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card shadow-sm">
+      <div class="card-body small">
+        <h2 class="h6 fw-bold">Safety Guarantees</h2>
+        <ul class="mb-0">
+          <li><strong>No dynamic code execution:</strong> Arios never runs <code>eval()</code> or <code>new Function()</code>.</li>
+          <li><strong>No auto-run:</strong> Shared links, opened files, embedded playgrounds, and remote imports never execute automatically.</li>
+          <li><strong>Source &amp; size preview:</strong> Remote link imports show the full address and confirm before downloading.</li>
+          <li><strong>Offline &amp; private:</strong> Your code and saved items stay in your own browser. There is no server backend.</li>
+        </ul>
+      </div>
+    </div>
+  </main>
+  <script type="module" src="/src/ui/limitsPage.ts"></script>
+</body>
+</html>

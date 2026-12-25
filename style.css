@@ -397,3 +397,187 @@
   font-size: 0.85rem;
   white-space: pre-wrap;
 }
+
+/* --- Arios v20 Usability, Accessibility, Themes, Mobile Toolbar & Embed --- */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background: #0d6efd;
+  color: #fff;
+  padding: 8px 14px;
+  z-index: 2000;
+  font-weight: 600;
+  border-radius: 0 0 6px 0;
+}
+
+.skip-link:focus {
+  left: 0;
+}
+
+:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.symbol-toolbar {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 4px;
+  padding: 6px 8px;
+  background: #f1f5f9;
+  border-bottom: 1px solid #cbd5e1;
+}
+
+.symbol-btn {
+  flex: 0 0 auto;
+  min-width: 34px;
+  min-height: 32px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 2px 6px;
+}
+
+@media (max-width: 991.98px) {
+  .symbol-btn {
+    min-width: 38px;
+    min-height: 40px;
+    font-size: 0.95rem;
+  }
+  .sticky-run-btn {
+    position: sticky;
+    right: 0;
+    z-index: 2;
+  }
+}
+
+.autocomplete-popup {
+  position: absolute;
+  left: 16px;
+  bottom: 8px;
+  max-width: 360px;
+  max-height: 200px;
+  overflow-y: auto;
+  background: #1e293b;
+  color: #f8fafc;
+  border: 1px solid #475569;
+  border-radius: 6px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+  z-index: 20;
+  font-size: 0.8rem;
+}
+
+.autocomplete-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+
+.autocomplete-item:hover,
+.autocomplete-item.active {
+  background: #2563eb;
+  color: #fff;
+}
+
+.hover-tooltip {
+  padding: 4px 10px;
+  background: #eef2ff;
+  color: #1e293b;
+  border-top: 1px solid #cbd5e1;
+  font-size: 0.78rem;
+}
+
+.error-snippet {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  white-space: pre;
+  overflow-x: auto;
+  background: rgba(15, 23, 42, 0.08);
+  padding: 6px 10px;
+  border-radius: 4px;
+  margin-top: 4px;
+}
+
+.code-editor.wrap-on,
+.highlight-layer.wrap-on {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.font-fira .editor-wrapper {
+  font-family: "Fira Code", "Cascadia Code", ui-monospace, monospace;
+}
+
+.font-system .editor-wrapper {
+  font-family: ui-monospace, monospace;
+}
+
+body.theme-dark {
+  background-color: #0b1120 !important;
+  color: #e2e8f0;
+}
+
+body.theme-dark .card,
+body.theme-dark .card-header,
+body.theme-dark header.bg-white {
+  background-color: #111827 !important;
+  color: #e2e8f0 !important;
+  border-color: #334155 !important;
+}
+
+body.theme-dark .card-footer,
+body.theme-dark .bg-body-tertiary {
+  background-color: #0f172a !important;
+  color: #cbd5e1 !important;
+}
+
+body.theme-high-contrast {
+  background-color: #000 !important;
+  color: #fff !important;
+}
+
+body.theme-high-contrast .card,
+body.theme-high-contrast .card-header,
+body.theme-high-contrast header.bg-white,
+body.theme-high-contrast .card-footer {
+  background-color: #000 !important;
+  color: #fff !important;
+  border: 2px solid #fff !important;
+}
+
+body.theme-high-contrast .btn-outline-secondary,
+body.theme-high-contrast .btn-outline-primary {
+  color: #ff0 !important;
+  border-color: #ff0 !important;
+}
+
+body.embed-mode header,
+body.embed-mode .embed-hide {
+  display: none !important;
+}
+
+body.embed-mode main.container {
+  max-width: 100%;
+  padding: 0.5rem !important;
+}
+
+.tok-err-icon::before {
+  content: "✕ ";
+  font-weight: 700;
+}

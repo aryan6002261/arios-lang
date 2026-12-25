@@ -4,7 +4,10 @@ export { LanguageError, StoppedError } from "./errors.js";
 export { evaluateAsync, MAX_CALL_DEPTH, MAX_OUTPUT_LINES, runProgramAsync, START_ADDRESS } from "./evaluator.js";
 export { KEYWORDS, validateCamelCase } from "./keywords.js";
 export { decodeEscape, tokenize } from "./lexer.js";
+export { LIMIT_DOCS, LIMITS } from "./limits.js";
 export { parse, parseExpressionTokens } from "./parser.js";
+export { analyzeWarnings } from "./warnings.js";
+export type { CodeWarning } from "./warnings.js";
 export type {
   CanvasCommand,
   ChartKind,

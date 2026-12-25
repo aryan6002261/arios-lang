@@ -1,4 +1,34 @@
 export const EXAMPLES: Record<string, string> = {
+  v20BackticksDemo: `<-- Backtick text filling with nested brackets, escapes, hooks, and raise -->
+names = ["Asha", "Leo"]
+score = 1_250
+msg = \`Winner: [names[1]] with [score] points!\`
+put [msg]
+put [\`Literal \\[brackets\\] and \\\`backtick\\\`\`]
+put ["Plain [score] stays plain"]
+class Badge has owner, pts ; when printed() = \`[my owner]: [my pts] pts\`
+put [new Badge("Asha", score)]`,
+
+  v20UnderscoresDemo: `<-- Digit separators and the _ ignore slot -->
+population = 1_500_000
+piShort = 3.141_592
+put Pop: [population], Pi: [piShort]
+alpha, _ = 10, 20
+[_, middle, _] = [4, 5, 6]
+put First: [alpha], Middle: [middle]
+ticks = 0
+for each _ in [[1, 2, 3, 4]] do ticks++
+put Ticks counted: [ticks]`,
+
+  v20OneLineClassDemo: `<-- One-line classes and traits without braces -->
+class Student has name, grade ; when printed() = \`[my name] ([my grade])\`
+class Point has x, y ; when added to(o) = new Point(my x + o.x, my y + o.y) ; when printed() = \`([my x], [my y])\`
+trait Swim swim() = put [my name] swims
+class Duck can Swim has name ; when created(name) = my name = name
+put [new Student("Maya", "A")]
+put [(new Point(1, 2)) + (new Point(3, 5))]
+ask [new Duck("Daffy")] to swim`,
+
   bankAccountDemo: `<-- Bank Account with hidden balance and validation -->
 class BankAccount {
     has owner
@@ -1210,6 +1240,21 @@ amount = share(100, 0)`,
   errRecursion: `<-- Fail: infinite recursion -->
 forever(n) = forever(n + 1)
 boom = forever(1)`,
+
+  errV20UnclosedBacktick: `<-- Fail: unclosed backtick text -->
+msg = \`hello world`,
+
+  errV20BadDigitSep: `<-- Fail: invalid underscore placement in number -->
+x = 1__000`,
+
+  errV20ReadIgnore: `<-- Fail: reading the ignore slot '_' -->
+put [_]`,
+
+  errV20OneLineEmpty: `<-- Fail: empty one-line class body -->
+class Empty`,
+
+  errV20OneLineCont: `<-- Fail: multi-statement body inside a one-line class -->
+class Bad has x ; greet() = put hi ; my x = 2`,
 
   errOopHidden: `<-- Fail: reading a hidden field outside its class -->
 class Vault {

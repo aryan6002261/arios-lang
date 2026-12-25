@@ -54,10 +54,10 @@ export function renderHighlightedCode(src: string, layer: HTMLElement): void {
       continue;
     }
 
-    if (ch === '"' || ch === "'") {
+    if (ch === '"' || ch === "'" || ch === "`") {
       const q = ch;
       let j = i + 1;
-      while (j < src.length && src[j] !== "\n") {
+      while (j < src.length && (q === "`" || src[j] !== "\n")) {
         if (src[j] === "\\" && j + 1 < src.length) {
           j += 2;
           continue;
@@ -75,7 +75,7 @@ export function renderHighlightedCode(src: string, layer: HTMLElement): void {
 
     if (ch >= "0" && ch <= "9") {
       let j = i;
-      while (j < src.length && ((src[j] >= "0" && src[j] <= "9") || src[j] === ".")) j++;
+      while (j < src.length && ((src[j] >= "0" && src[j] <= "9") || src[j] === "." || src[j] === "_")) j++;
       appendToken(frag, src.slice(i, j), "tok-num");
       i = j;
       continue;

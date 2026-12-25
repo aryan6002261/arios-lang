@@ -49,9 +49,22 @@ export function validateCamelCase(
       "Lexer",
     );
   }
+  if (name.includes("_")) {
+    const camel = name
+      .split("_")
+      .filter(Boolean)
+      .map((seg, idx) => (idx === 0 ? seg.toLowerCase() : seg[0].toUpperCase() + seg.slice(1).toLowerCase()))
+      .join("");
+    const suggestion = camel && /^[a-z][a-zA-Z0-9]*$/.test(camel) ? camel : "myName";
+    throw new LanguageError(
+      `Invalid ${kind} '${name}': names can't contain _, try camelCase: ${suggestion}`,
+      lineNumber,
+      "Lexer",
+    );
+  }
   if (/[^a-zA-Z0-9]/.test(name)) {
     throw new LanguageError(
-      `Invalid ${kind} '${name}': names can only contain letters and digits (no underscores or special characters).`,
+      `Invalid ${kind} '${name}': names can only contain letters and digits (no special characters).`,
       lineNumber,
       "Lexer",
     );

@@ -1,0 +1,17 @@
+{
+  "name": "Arios (.ars) Programming Playground",
+  "short_name": "Arios",
+  "description": "A friendly, English-like programming language that runs offline in your browser.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0d6efd",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

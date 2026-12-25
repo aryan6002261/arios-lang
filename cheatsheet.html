@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Printable one-page Arios (.ars) cheat sheet built from the single keyword registry." />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <title>Cheat Sheet — Arios (.ars)</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body class="bg-white">
+  <header class="border-bottom py-3 d-print-none bg-body-tertiary">
+    <div class="container d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div>
+        <h1 class="h4 mb-0 fw-bold">Arios Cheat Sheet</h1>
+        <p class="text-body-secondary small mb-0">Built directly from the Arios keyword registry so it never drifts.</p>
+      </div>
+      <div class="d-flex gap-2">
+        <button id="print-btn" type="button" class="btn btn-primary btn-sm">Print / Save PDF</button>
+        <a href="reference.html" class="btn btn-outline-secondary btn-sm">Full Reference</a>
+        <a href="index.html" class="btn btn-outline-secondary btn-sm">Back to Playground</a>
+      </div>
+    </div>
+  </header>
+  <main class="container py-3">
+    <div class="d-none d-print-block mb-3">
+      <h1 class="h5 fw-bold mb-0">Arios (.ars) v20 — One-Page Cheat Sheet</h1>
+    </div>
+    <div id="cheatsheet-grid" class="row g-3"></div>
+  </main>
+  <script type="module" src="/src/ui/cheatsheet.ts"></script>
+</body>
+</html>

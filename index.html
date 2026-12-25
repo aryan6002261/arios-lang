@@ -7,11 +7,18 @@
   <meta name="description"
     content="Arios (.ars) is a friendly, English-like programming language with lists, sets, dictionaries, and a rule-based Help Bot running in your browser Web Worker with no backend and no eval()." />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#0d6efd" />
   <title>Arios (.ars) — Browser Language Playground</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 
 <body class="bg-body-tertiary">
+  <a href="#code-editor" class="skip-link">Skip to code editor</a>
+  <div id="update-banner" class="alert alert-warning mb-0 rounded-0 py-2 px-3 d-none d-flex align-items-center justify-content-between small" role="status">
+    <span><strong>Update available!</strong> A newer version of Arios is ready for offline use.</span>
+    <button id="reload-update-btn" type="button" class="btn btn-sm btn-warning">Reload now</button>
+  </div>
   <!-- Top Bar -->
   <header class="bg-white border-bottom shadow-sm">
     <div class="container py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
@@ -29,7 +36,10 @@
           Examples:
         </label>
         <select id="example-select" class="form-select form-select-sm example-select">
-          <optgroup label="Working Examples (Arios v19)">
+          <optgroup label="Working Examples (Arios v20)">
+            <option value="v20BackticksDemo">v20 Backtick Text Filling (`text [expr]`)</option>
+            <option value="v20UnderscoresDemo">v20 Digit Separators &amp; Ignore Slot (_)</option>
+            <option value="v20OneLineClassDemo">v20 One-Line Classes &amp; Traits</option>
             <option value="bankAccountDemo">OOP: Bank Account (hidden balance)</option>
             <option value="shapesAbstractDemo">OOP: Abstract Shapes &amp; Sort</option>
             <option value="animalsTraitsDemo">OOP: Animals, Inheritance &amp; Traits</option>
@@ -177,6 +187,11 @@
             <option value="errBadChartData">Fail: invalid chart data</option>
             <option value="errDivZero">Fail: divide by zero</option>
             <option value="errRecursion">Fail: infinite recursion</option>
+            <option value="errV20UnclosedBacktick">Fail: unclosed backtick text</option>
+            <option value="errV20BadDigitSep">Fail: invalid underscore in number</option>
+            <option value="errV20ReadIgnore">Fail: reading ignore slot '_'</option>
+            <option value="errV20OneLineEmpty">Fail: empty one-line class body</option>
+            <option value="errV20OneLineCont">Fail: multi-statement one-line class</option>
             <option value="errOopHidden">Fail: reading hidden field outside class</option>
             <option value="errOopAbstractNew">Fail: creating abstract class with new</option>
             <option value="errOopMissingMustHave">Fail: missing must have method</option>
@@ -198,9 +213,34 @@
           data-bs-target="#helper-offcanvas" aria-controls="helper-offcanvas">
           Help Bot
         </button>
-        <a href="tutorial.html" class="btn btn-outline-success btn-sm">
-          Tutorial
-        </a>
+        <div class="dropdown">
+          <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown"
+            aria-expanded="false" aria-label="Open Help menu">
+            Help
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end small">
+            <li><a class="dropdown-item" href="getting-started.html">Getting started (5 min)</a></li>
+            <li><a class="dropdown-item" href="tutorial.html">Tutorial (57 lessons)</a></li>
+            <li><a class="dropdown-item" href="cheatsheet.html">Printable cheat sheet</a></li>
+            <li><a class="dropdown-item" href="reference.html">Keyword reference</a></li>
+            <li><a class="dropdown-item" href="gallery.html">Example gallery</a></li>
+            <li><a class="dropdown-item" href="limits.html">Known limits</a></li>
+            <li><hr class="dropdown-divider" /></li>
+            <li><button id="open-tour-btn" type="button" class="dropdown-item">Welcome tour</button></li>
+            <li><button id="open-whatsnew-btn" type="button" class="dropdown-item">What's new in v20</button></li>
+            <li><button id="report-bug-btn" type="button" class="dropdown-item">Copy bug report</button></li>
+            <li><button id="about-btn" type="button" class="dropdown-item">About Arios (v20.0.0)</button></li>
+          </ul>
+        </div>
+        <button id="settings-btn" type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal"
+          data-bs-target="#settings-modal" aria-label="Open editor settings">
+          Settings
+        </button>
+        <button id="export-project-btn" type="button" class="btn btn-outline-secondary btn-sm" title="Export code, settings, and optional saved data as .json">
+          Export Project
+        </button>
+        <button id="import-project-btn" type="button" class="btn btn-outline-secondary btn-sm">Import Project</button>
+        <input id="import-project-input" type="file" accept=".json,application/json" class="d-none" />
         <button id="share-btn" type="button" class="btn btn-outline-primary btn-sm">
           Share
         </button>
@@ -239,7 +279,8 @@
               <input id="open-file-input" type="file" accept=".ars,text/plain" class="d-none" />
               <button id="download-btn" type="button" class="btn btn-outline-primary btn-sm px-2">Download</button>
               <button id="format-btn" type="button" class="btn btn-outline-secondary btn-sm px-2" title="Format code (Ctrl+Shift+F)">Format</button>
-              <button id="run-btn" type="button" class="btn btn-primary btn-sm px-3">Run</button>
+              <button id="find-btn" type="button" class="btn btn-outline-secondary btn-sm px-2" title="Find and replace (Ctrl+F)">Find</button>
+              <button id="run-btn" type="button" class="btn btn-primary btn-sm px-3 sticky-run-btn">Run</button>
               <button id="profile-btn" type="button" class="btn btn-outline-warning btn-sm px-2">Profile</button>
               <button id="step-btn" type="button" class="btn btn-outline-success btn-sm px-3">Step</button>
               <button id="stop-btn" type="button" class="btn btn-danger btn-sm px-3" disabled>Stop</button>
@@ -262,6 +303,21 @@
             </div>
           </div>
 
+          <!-- Find / Replace / Go to Line bar -->
+          <div id="find-bar" class="d-none px-2 py-2 border-bottom bg-body-tertiary d-flex flex-wrap align-items-center gap-1 small">
+            <input id="find-input" type="text" class="form-control form-control-sm" style="max-width: 150px;" placeholder="Find..." aria-label="Find text" />
+            <input id="replace-input" type="text" class="form-control form-control-sm" style="max-width: 150px;" placeholder="Replace..." aria-label="Replace text" />
+            <button id="find-next-btn" type="button" class="btn btn-outline-primary btn-sm py-0 px-2">Next</button>
+            <button id="replace-one-btn" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2">Replace</button>
+            <button id="replace-all-btn" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2">All</button>
+            <input id="goto-line-input" type="number" min="1" class="form-control form-control-sm" style="max-width: 82px;" placeholder="Line #" aria-label="Go to line number" />
+            <button id="goto-line-btn" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2">Go</button>
+            <button id="find-close-btn" type="button" class="btn-close ms-auto" aria-label="Close find bar"></button>
+          </div>
+
+          <!-- Touch-friendly symbol toolbar (above editor for phones & tablets) -->
+          <div id="symbol-toolbar" class="symbol-toolbar" role="toolbar" aria-label="Code symbol buttons"></div>
+
           <div class="card-body p-0">
             <div class="editor-wrapper">
               <div id="line-numbers" class="line-numbers" aria-hidden="true">1</div>
@@ -269,10 +325,12 @@
                 <div id="line-highlight-layer" class="line-highlight-layer" aria-hidden="true"></div>
                 <pre id="highlight-layer" class="highlight-layer" aria-hidden="true"></pre>
                 <textarea id="code-editor" class="code-editor" spellcheck="false" autocapitalize="off"
-                  autocomplete="off" autocorrect="off"
+                  autocomplete="off" autocorrect="off" aria-label="Arios code editor"
                   placeholder="nums = [3, 1, 2]&#10;sort [nums]&#10;put [nums]"></textarea>
+                <div id="autocomplete-popup" class="autocomplete-popup d-none" role="listbox" aria-label="Code suggestions"></div>
               </div>
             </div>
+            <div id="hover-tooltip" class="hover-tooltip d-none"></div>
           </div>
 
           <div class="card-footer bg-body-tertiary small text-body-secondary">
@@ -306,14 +364,18 @@
     </div>
 
     <!-- BELOW: Messages & Errors + Variables Table + Reference Sections -->
-    <div class="d-flex flex-column gap-4">
+    <div class="d-flex flex-column gap-4 embed-hide">
       <section class="card shadow-sm">
-        <div class="card-header bg-white py-2 fw-semibold">Messages &amp; Errors</div>
+        <div class="card-header bg-white py-2 fw-semibold d-flex justify-content-between align-items-center">
+          <span>Messages, Errors &amp; Warnings</span>
+          <span id="warnings-badge" class="badge text-bg-light border fw-normal d-none">0 warnings</span>
+        </div>
         <div class="card-body">
           <div id="error-area" role="status" aria-live="polite">
             <p class="text-body-secondary small mb-0">Click <strong>Run</strong> or <strong>Step</strong> to execute
               your Arios code.</p>
           </div>
+          <div id="warnings-area" class="mt-2 d-none"></div>
         </div>
       </section>
 
@@ -585,7 +647,7 @@
                     examples, plus tutorial lesson #45.</td>
                 </tr>
                 <tr>
-                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v19</span></td>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-light border">v19</span></td>
                   <td class="pe-3"><strong>Object-Oriented Programming:</strong> core keywords
                     <code>class</code>, <code>trait</code>, <code>my</code>, <code>parent</code>,
                     <code>hidden</code>, <code>shared</code>, <code>has</code>, <code>must</code>,
@@ -597,6 +659,19 @@
                     hooks, destructuring, <code>choose</code>, storage, JSON, tables, <code>expect ... to be a</code>,
                     expandable Variables table, step mode <code>my</code>, 9-lesson tutorial unit, and 8 showcase
                     examples + 8 error demos.</td>
+                </tr>
+                <tr>
+                  <td class="ps-3 fw-semibold"><span class="badge text-bg-primary">v20</span></td>
+                  <td class="pe-3"><strong>Usability &amp; Stability Release:</strong> backtick template text
+                    (<code>`text [expr]`</code> with nested brackets &amp; escapes), digit separators
+                    (<code>1_000_000</code>, <code>3.141_592</code>), ignore slot (<code>_</code>), camelCase hint
+                    for underscores, one-line classes &amp; traits, caret (<code>^</code>) error pointers with
+                    "Learn more" links, internal crash safety net with bug report copy, toggleable static warnings,
+                    auto-close/auto-indent/autocomplete/hover/find-replace/settings modal (light/dark/high-contrast),
+                    mobile symbol toolbar, WCAG AA/ARIA accessibility, offline PWA + update banner, 4-step welcome
+                    tour, differential fuzz tester (<code>npm run fuzz</code>), robustness fuzzer, GitHub Actions CI,
+                    CSP headers, Getting Started, Cheat Sheet, Reference, Gallery, Known Limits, embed mode
+                    (<code>?embed=1</code>), project export/import, Help menu, and What's New dialog.</td>
                 </tr>
               </tbody>
             </table>
@@ -928,6 +1003,115 @@
         <div class="modal-footer py-2">
           <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Close</button>
           <button type="button" class="btn btn-success btn-sm px-3" id="keyword-modal-try-btn">Try it</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal fade" id="settings-modal" tabindex="-1" aria-labelledby="settings-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header py-2">
+          <h2 class="modal-title h5 mb-0" id="settings-modal-title">Editor Settings</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body small d-flex flex-column gap-3">
+          <div>
+            <label for="setting-theme" class="form-label fw-semibold mb-1">Theme</label>
+            <select id="setting-theme" class="form-select form-select-sm">
+              <option value="system">Follow system</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+              <option value="high-contrast">High contrast</option>
+            </select>
+          </div>
+          <div class="row g-2">
+            <div class="col-6">
+              <label for="setting-font-size" class="form-label fw-semibold mb-1">Font size (px)</label>
+              <input id="setting-font-size" type="number" min="11" max="26" class="form-control form-control-sm" value="15" />
+            </div>
+            <div class="col-6">
+              <label for="setting-font-family" class="form-label fw-semibold mb-1">Editor font</label>
+              <select id="setting-font-family" class="form-select form-select-sm">
+                <option value="mono">Default monospace</option>
+                <option value="fira">Fira / Cascadia Code</option>
+                <option value="system">System monospace</option>
+              </select>
+            </div>
+          </div>
+          <div class="row g-2">
+            <div class="col-6">
+              <label for="setting-tab-size" class="form-label fw-semibold mb-1">Tab size</label>
+              <select id="setting-tab-size" class="form-select form-select-sm">
+                <option value="4">4 spaces</option>
+                <option value="2">2 spaces</option>
+              </select>
+            </div>
+            <div class="col-6">
+              <label for="setting-eol" class="form-label fw-semibold mb-1">Line endings</label>
+              <select id="setting-eol" class="form-select form-select-sm">
+                <option value="LF">LF (\n)</option>
+                <option value="CRLF">CRLF (\r\n)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-check form-switch">
+            <input id="setting-wrap" class="form-check-input" type="checkbox" />
+            <label class="form-check-label" for="setting-wrap">Wrap long lines</label>
+          </div>
+          <div class="form-check form-switch">
+            <input id="setting-warnings" class="form-check-input" type="checkbox" checked />
+            <label class="form-check-label" for="setting-warnings">Show helpful warnings</label>
+          </div>
+        </div>
+        <div class="modal-footer py-2">
+          <button type="button" class="btn btn-primary btn-sm" data-bs-dismiss="modal">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Welcome Tour Modal (4 steps, skippable) -->
+  <div class="modal fade" id="tour-modal" tabindex="-1" aria-labelledby="tour-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header py-2">
+          <h2 class="modal-title h5 mb-0" id="tour-modal-title">Welcome to Arios v20!</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Skip tour"></button>
+        </div>
+        <div class="modal-body small">
+          <div id="tour-step-badge" class="badge text-bg-primary mb-2">Step 1 of 4</div>
+          <h3 id="tour-step-title" class="h6 fw-bold"></h3>
+          <p id="tour-step-body" class="mb-0"></p>
+        </div>
+        <div class="modal-footer py-2 d-flex justify-content-between">
+          <button id="tour-skip-btn" type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Skip</button>
+          <button id="tour-next-btn" type="button" class="btn btn-primary btn-sm">Next</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- What's New Modal -->
+  <div class="modal fade" id="whatsnew-modal" tabindex="-1" aria-labelledby="whatsnew-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header py-2">
+          <h2 class="modal-title h5 mb-0" id="whatsnew-modal-title">What's new in Arios v20</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body small">
+          <ul class="mb-0">
+            <li><strong>Backtick text:</strong> write <code>`Hello [name]!`</code> anywhere.</li>
+            <li><strong>Digit separators &amp; ignore slot:</strong> <code>1_000_000</code> and <code>a, _ = 1, 2</code>.</li>
+            <li><strong>One-line classes &amp; traits:</strong> <code>class Student has name, grade</code>.</li>
+            <li><strong>Better errors &amp; editor:</strong> arrow pointers, warnings, autocomplete, Find &amp; Replace, themes.</li>
+            <li><strong>Mobile, offline &amp; docs:</strong> symbol bar, PWA offline mode, Getting Started, Cheat Sheet, Gallery &amp; Known Limits.</li>
+          </ul>
+        </div>
+        <div class="modal-footer py-2">
+          <button type="button" class="btn btn-primary btn-sm" data-bs-dismiss="modal">Got it</button>
         </div>
       </div>
     </div>

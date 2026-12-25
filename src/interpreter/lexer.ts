@@ -51,8 +51,9 @@ export function decodeEscape(source: string, backslashIdx: number, lineNumber: n
   if (next === "[") return { text: "[", consumed: 2 };
   if (next === "]") return { text: "]", consumed: 2 };
   if (next === ";") return { text: ";", consumed: 2 };
+  if (next === "`") return { text: "`", consumed: 2 };
   throw new LanguageError(
-    `Unknown escape sequence '\\${next}'. Supported: \\n, \\t, \\\\, \\", \\', \\[, \\], \\;, \\<--, or \\<keyword> (like \\for, \\union).`,
+    `Unknown escape sequence '\\${next}'. Supported: \\n, \\t, \\\\, \\", \\', \\[, \\], \\;, \\\` , \\<--, or \\<keyword> (like \\for, \\union).`,
     lineNumber,
     "Lexer",
   );
@@ -87,6 +88,123 @@ export function tokenize(sourceCode: string): Token[] {
   const src = sourceCode.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
   let i = 0;
   let lineNumber = 1;
+  let lineStart = 0;
+  const colAt = (idx: number): number => Math.max(1, idx - lineStart + 1);
+
+  function scanBacktickTemplate(): RawTemplatePart[] {
+    const startLine = lineNumber;
+    const startCol = colAt(i);
+    i++; // consume opening backtick
+    const parts: RawTemplatePart[] = [];
+    let textBuf = "";
+    let closed = false;
+
+    const flushText = (): void => {
+      if (textBuf.length > 0) {
+        parts.push({ kind: "text", value: textBuf });
+        textBuf = "";
+      }
+    };
+
+    while (i < src.length) {
+      const ch = src[i];
+      if (ch === "\n") {
+        textBuf += "\n";
+        lineNumber++;
+        i++;
+        lineStart = i;
+        continue;
+      }
+      if (ch === "\\") {
+        const esc = decodeEscape(src, i, lineNumber);
+        textBuf += esc.text;
+        i += esc.consumed;
+        continue;
+      }
+      if (ch === "`") {
+        closed = true;
+        i++;
+        break;
+      }
+      if (ch === "[") {
+        flushText();
+        const exprLine = lineNumber;
+        const exprCol = colAt(i);
+        i++; // consume '['
+        let depth = 1;
+        let exprBuf = "";
+        let inQuote: string | null = null;
+        while (i < src.length && depth > 0) {
+          const ec = src[i];
+          if (inQuote) {
+            if (ec === "\\") {
+              exprBuf += src.slice(i, i + 2);
+              i += 2;
+              continue;
+            }
+            if (ec === inQuote) inQuote = null;
+            if (ec === "\n") {
+              lineNumber++;
+              i++;
+              lineStart = i;
+              exprBuf += "\n";
+              continue;
+            }
+            exprBuf += ec;
+            i++;
+            continue;
+          }
+          if (ec === '"' || ec === "'" || ec === "`") {
+            inQuote = ec;
+            exprBuf += ec;
+            i++;
+            continue;
+          }
+          if (ec === "[") depth++;
+          else if (ec === "]") {
+            depth--;
+            if (depth === 0) {
+              i++;
+              break;
+            }
+          } else if (ec === "\n") {
+            lineNumber++;
+            i++;
+            lineStart = i;
+            exprBuf += "\n";
+            continue;
+          }
+          exprBuf += ec;
+          i++;
+        }
+        if (depth !== 0) {
+          throw new LanguageError(
+            "Unclosed '[' inside backtick text. Add a closing ']' or escape it with '\\['.",
+            exprLine,
+            "Lexer",
+            "syntax",
+            exprCol,
+          );
+        }
+        parts.push({ kind: "expr", raw: exprBuf.trim(), line: exprLine });
+        continue;
+      }
+      textBuf += ch;
+      i++;
+    }
+
+    if (!closed) {
+      throw new LanguageError(
+        "Unclosed backtick text: add a closing '`' (or escape a literal backtick with '\\`').",
+        startLine,
+        "Lexer",
+        "syntax",
+        startCol,
+      );
+    }
+    flushText();
+    return parts;
+  }
 
   function isCommentStart(idx: number): boolean {
     if (src.slice(idx, idx + 3) !== "<--") return false;
@@ -102,6 +220,7 @@ export function tokenize(sourceCode: string): Token[] {
       if (src[i] === "\n") {
         lineNumber++;
         i++;
+        lineStart = i;
         continue;
       }
       if (src.slice(i, i + 3) === "-->") {
@@ -277,9 +396,10 @@ export function tokenize(sourceCode: string): Token[] {
     const hadSpace = i > 0 && (src[i - 1] === " " || src[i - 1] === "\t");
 
     if (ch === "\n") {
-      tokens.push({ type: "NEWLINE", value: "\n", line: lineNumber, spaceBefore: hadSpace });
+      tokens.push({ type: "NEWLINE", value: "\n", line: lineNumber, column: colAt(i) });
       lineNumber++;
       i++;
+      lineStart = i;
       continue;
     }
 
@@ -332,8 +452,24 @@ export function tokenize(sourceCode: string): Token[] {
           );
         }
       }
-      tokens.push({ type: SINGLE_CHAR_TOKENS[ch], value: ch, line: lineNumber, spaceBefore: hadSpace });
+      tokens.push({ type: SINGLE_CHAR_TOKENS[ch], value: ch, line: lineNumber, column: colAt(i), spaceBefore: hadSpace });
       i++;
+      continue;
+    }
+
+    if (ch === "`") {
+      const startLine = lineNumber;
+      const startCol = colAt(i);
+      const parts = scanBacktickTemplate();
+      tokens.push({ type: "TEMPLATE_STRING", value: "", parts, line: startLine, column: startCol, spaceBefore: hadSpace });
+      continue;
+    }
+
+    if (ch === "`") {
+      const startLine = lineNumber;
+      const startCol = colAt(i);
+      const parts = scanBacktickTemplate();
+      tokens.push({ type: "TEMPLATE_STRING", value: "", parts, line: startLine, column: startCol, spaceBefore: hadSpace });
       continue;
     }
 
@@ -370,21 +506,43 @@ export function tokenize(sourceCode: string): Token[] {
     }
 
     if (isDigit(ch)) {
+      const startCol = colAt(i);
       let raw = "";
+      let clean = "";
       let hasDecimalPoint = false;
 
-      while (i < src.length && (isDigit(src[i]) || src[i] === ".")) {
-        if (src[i] === ".") {
+      while (i < src.length && (isDigit(src[i]) || src[i] === "." || src[i] === "_")) {
+        const cur = src[i];
+        if (cur === "_") {
+          const prevChar = raw[raw.length - 1];
+          const nextChar = src[i + 1];
+          if (!prevChar || !isDigit(prevChar) || !nextChar || !isDigit(nextChar)) {
+            throw new LanguageError(
+              `Invalid number '${raw}_${nextChar ?? ""}': underscores in numbers are only allowed between two digits (example: 1_000_000).`,
+              lineNumber,
+              "Lexer",
+              "syntax",
+              colAt(i),
+            );
+          }
+          raw += cur;
+          i++;
+          continue;
+        }
+        if (cur === ".") {
           if (hasDecimalPoint) {
             throw new LanguageError(
               `Invalid number '${raw}.': a decimal number can only have one decimal point.`,
               lineNumber,
               "Lexer",
+              "syntax",
+              colAt(i),
             );
           }
           hasDecimalPoint = true;
         }
-        raw += src[i];
+        raw += cur;
+        clean += cur;
         i++;
       }
 
@@ -393,6 +551,8 @@ export function tokenize(sourceCode: string): Token[] {
           `Invalid decimal '${raw}': expected at least one digit after the decimal point.`,
           lineNumber,
           "Lexer",
+          "syntax",
+          startCol,
         );
       }
 
@@ -401,24 +561,32 @@ export function tokenize(sourceCode: string): Token[] {
           `Invalid name '${raw}${src[i]}': names can't start with a number.`,
           lineNumber,
           "Lexer",
+          "syntax",
+          startCol,
         );
       }
 
       tokens.push({
         type: hasDecimalPoint ? "FLOAT" : "INT",
-        value: Number(raw),
-        raw,
+        value: Number(clean),
+        raw: clean,
         line: lineNumber,
+        column: startCol,
         spaceBefore: hadSpace,
       });
       continue;
     }
 
     if (isWordStart(ch)) {
+      const startCol = colAt(i);
       let word = "";
       while (i < src.length && isWordPart(src[i])) {
         word += src[i];
         i++;
+      }
+      if (word === "_") {
+        tokens.push({ type: "IDENTIFIER", value: "_", line: lineNumber, column: startCol, spaceBefore: hadSpace });
+        continue;
       }
 
       if (word === "import") {

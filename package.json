@@ -1,6 +1,6 @@
 {
   "name": "arios",
-  "version": "19.0.0",
+  "version": "20.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "fuzz": "vitest run tests/fuzz.test.ts"
   },
   "dependencies": {
     "bootstrap": "^5.3.3"

@@ -1,6 +1,8 @@
 import "bootstrap/dist/css/bootstrap.min.css";
+import "bootstrap/js/dist/dropdown";
 import Modal from "bootstrap/js/dist/modal";
 import Offcanvas from "bootstrap/js/dist/offcanvas";
+import { analyzeWarnings, parse, tokenize } from "../interpreter/index.js";
 import type { ErrorInfo, FunctionSnapshot, ImportRequest, InputRequest, ProfileLineStat, RunResult, StepInfo, TestCaseReport, VariableSnapshot } from "../interpreter/index.js";
 import type { WorkerOutgoingMessage } from "../worker.js";
 import { renderChartElement } from "./charts.js";
@@ -9,6 +11,17 @@ import {
   decodeCompressedFromUrl,
   encodeCompressedForUrl,
 } from "./compression.js";
+import {
+  AUTO_CLOSE_PAIRS,
+  getAutocompleteSuggestions,
+  getHoverInfo,
+  handleSmartIndentEnter,
+  loadEditorSettings,
+  resolveTheme,
+  saveEditorSettings,
+  type AutocompleteItem,
+  type EditorSettings,
+} from "./editorEnhancements.js";
 import { EXAMPLES } from "./examples.js";
 import { formatAriosCode } from "./formatter.js";
 import { CanvasHost, FormHost, SoundHost } from "./mediaHost.js";
@@ -469,8 +482,8 @@ function renderError(error: ErrorInfo): void {
   const alert = document.createElement("div");
   alert.className = "alert alert-danger mb-0 py-2 px-3 small";
   const title = document.createElement("div");
-  title.className = "fw-semibold mb-1";
-  title.textContent = `${error.stage} error on line ${error.line}`;
+  title.className = "fw-semibold mb-1 tok-err-icon";
+  title.textContent = `${error.stage} error on line ${error.line}${error.column ? `, column ${error.column}` : ""}`;
   alert.appendChild(title);
   const msg = document.createElement("div");
   msg.className = "mb-2";
@@ -479,7 +492,10 @@ function renderError(error: ErrorInfo): void {
   if (error.sourceLine !== "") {
     const snippet = document.createElement("div");
     snippet.className = "error-snippet";
-    snippet.textContent = `Line ${error.line}: ${error.sourceLine}`;
+    const prefix = `Line ${error.line}: `;
+    const colIdx = Math.max(0, (error.column ?? 1) - 1);
+    const caretLine = " ".repeat(prefix.length + colIdx) + "^";
+    snippet.textContent = `${prefix}${error.sourceLine}\n${caretLine}`;
     alert.appendChild(snippet);
   }
   const hint = getErrorHint(error.message, error.sourceLine, KEYWORD_DOCS);
@@ -492,7 +508,44 @@ function renderError(error: ErrorInfo): void {
     hintEl.appendChild(document.createTextNode(hint));
     alert.appendChild(hintEl);
   }
+  const actions = document.createElement("div");
+  actions.className = "mt-2 d-flex flex-wrap gap-2";
+  const matches = findBestMatches(`${error.message} ${error.sourceLine}`, KEYWORD_DOCS, 1);
+  if (matches.length > 0) {
+    const kw = matches[0].doc;
+    const learnBtn = document.createElement("button");
+    learnBtn.type = "button";
+    learnBtn.className = "btn btn-link btn-sm p-0 text-decoration-none";
+    learnBtn.textContent = `Learn more: ${kw.name}`;
+    learnBtn.addEventListener("click", () => openKeywordModal(kw));
+    actions.appendChild(learnBtn);
+  }
+  if (error.message.includes("Something went wrong inside Arios")) {
+    const bugBtn = document.createElement("button");
+    bugBtn.type = "button";
+    bugBtn.className = "btn btn-outline-danger btn-sm py-0 px-2";
+    bugBtn.textContent = "Copy bug report";
+    bugBtn.addEventListener("click", () => void copyBugReport(error.message));
+    actions.appendChild(bugBtn);
+  }
+  if (actions.childNodes.length > 0) alert.appendChild(actions);
   errorArea.replaceChildren(alert);
+}
+
+async function copyBugReport(detail: string): Promise<void> {
+  const report = [
+    "Arios v20 Bug Report",
+    `Browser: ${navigator.userAgent}`,
+    `Error: ${detail}`,
+    "--- Code ---",
+    editor.value,
+  ].join("\n");
+  try {
+    await navigator.clipboard.writeText(report);
+    showFileNotice("Bug report copied to clipboard.");
+  } catch {
+    showFileNotice("Could not copy automatically. Select your code and share it with the error message.");
+  }
 }
 
 function renderFunctions(functions: FunctionSnapshot[]): void {
@@ -1314,8 +1367,466 @@ renderHelperMatches("");
 renderSavedDataViewer();
 void loadLibraryIndex();
 
+// --- Arios v20: Settings, Warnings, Mobile Toolbar, Editor Upgrades, Project Bundle, Tour, Embed & PWA ---
+const TOUR_DONE_KEY = "arios-v20-tour-done";
+const WHATSNEW_KEY = "arios-v20-whatsnew-seen";
+let currentSettings: EditorSettings = loadEditorSettings();
+
+function applyEditorSettings(settings: EditorSettings): void {
+  currentSettings = settings;
+  saveEditorSettings(settings);
+  const resolved = resolveTheme(settings.theme);
+  document.body.classList.remove("theme-dark", "theme-high-contrast");
+  if (resolved === "dark") document.body.classList.add("theme-dark");
+  if (resolved === "high-contrast") document.body.classList.add("theme-high-contrast");
+
+  document.body.classList.remove("font-fira", "font-system");
+  if (settings.fontFamily === "fira") document.body.classList.add("font-fira");
+  if (settings.fontFamily === "system") document.body.classList.add("font-system");
+
+  const wrapper = document.querySelector(".editor-wrapper") as HTMLElement | null;
+  if (wrapper) wrapper.style.fontSize = `${settings.fontSize}px`;
+  editor.style.tabSize = String(settings.tabSize);
+  highlightLayer.style.tabSize = String(settings.tabSize);
+  editor.classList.toggle("wrap-on", settings.wrapLines);
+  highlightLayer.classList.toggle("wrap-on", settings.wrapLines);
+  refreshWarnings();
+}
+
+const settingTheme = document.getElementById("setting-theme") as HTMLSelectElement | null;
+const settingFontSize = document.getElementById("setting-font-size") as HTMLInputElement | null;
+const settingFontFamily = document.getElementById("setting-font-family") as HTMLSelectElement | null;
+const settingTabSize = document.getElementById("setting-tab-size") as HTMLSelectElement | null;
+const settingEol = document.getElementById("setting-eol") as HTMLSelectElement | null;
+const settingWrap = document.getElementById("setting-wrap") as HTMLInputElement | null;
+const settingWarnings = document.getElementById("setting-warnings") as HTMLInputElement | null;
+
+if (settingTheme) settingTheme.value = currentSettings.theme;
+if (settingFontSize) settingFontSize.value = String(currentSettings.fontSize);
+if (settingFontFamily) settingFontFamily.value = currentSettings.fontFamily;
+if (settingTabSize) settingTabSize.value = String(currentSettings.tabSize);
+if (settingEol) settingEol.value = currentSettings.lineEndings;
+if (settingWrap) settingWrap.checked = currentSettings.wrapLines;
+if (settingWarnings) settingWarnings.checked = currentSettings.warningsEnabled;
+
+const syncSettingsFromUI = (): void => {
+  applyEditorSettings({
+    theme: (settingTheme?.value as EditorSettings["theme"]) ?? "system",
+    fontSize: Number(settingFontSize?.value ?? 15) || 15,
+    fontFamily: (settingFontFamily?.value as EditorSettings["fontFamily"]) ?? "mono",
+    tabSize: Number(settingTabSize?.value ?? 4) === 2 ? 2 : 4,
+    lineEndings: settingEol?.value === "CRLF" ? "CRLF" : "LF",
+    wrapLines: Boolean(settingWrap?.checked),
+    warningsEnabled: settingWarnings ? settingWarnings.checked : true,
+  });
+};
+[settingTheme, settingFontSize, settingFontFamily, settingTabSize, settingEol, settingWrap, settingWarnings].forEach((el) =>
+  el?.addEventListener("change", syncSettingsFromUI),
+);
+
+const warningsArea = document.getElementById("warnings-area");
+const warningsBadge = document.getElementById("warnings-badge");
+let warnTimer: number | null = null;
+function refreshWarnings(): void {
+  if (!warningsArea || !warningsBadge) return;
+  if (!currentSettings.warningsEnabled) {
+    warningsArea.classList.add("d-none");
+    warningsBadge.classList.add("d-none");
+    return;
+  }
+  try {
+    const stmts = parse(tokenize(editor.value));
+    const list = analyzeWarnings(stmts);
+    if (list.length === 0) {
+      warningsArea.classList.add("d-none");
+      warningsBadge.classList.add("d-none");
+      return;
+    }
+    warningsBadge.textContent = `${list.length} warning${list.length === 1 ? "" : "s"}`;
+    warningsBadge.classList.remove("d-none");
+    warningsArea.classList.remove("d-none");
+    const box = document.createElement("div");
+    box.className = "alert alert-warning py-2 px-3 small mb-0";
+    const ul = document.createElement("ul");
+    ul.className = "mb-0 ps-3";
+    for (const w of list.slice(0, 8)) {
+      const li = document.createElement("li");
+      li.textContent = `Line ${w.line}: ${w.message}`;
+      ul.appendChild(li);
+    }
+    box.appendChild(ul);
+    warningsArea.replaceChildren(box);
+  } catch {
+    warningsArea.classList.add("d-none");
+    warningsBadge.classList.add("d-none");
+  }
+}
+
+// Mobile symbol toolbar
+const symbolToolbar = document.getElementById("symbol-toolbar");
+if (symbolToolbar) {
+  const syms = ["[", "]", "{", "}", "(", ")", "<", ">", "#", "@", ";", '"', "`", ":", "=", "+", "-", "*", "/", "_", "Tab"];
+  for (const sym of syms) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn btn-outline-secondary symbol-btn";
+    b.textContent = sym;
+    b.setAttribute("aria-label", sym === "Tab" ? "Insert tab spaces" : `Insert ${sym}`);
+    b.addEventListener("click", () => {
+      const ins = sym === "Tab" ? " ".repeat(currentSettings.tabSize) : sym;
+      const start = editor.selectionStart;
+      const end = editor.selectionEnd;
+      editor.value = editor.value.slice(0, start) + ins + editor.value.slice(end);
+      editor.selectionStart = editor.selectionEnd = start + ins.length;
+      editor.dispatchEvent(new Event("input"));
+      editor.focus();
+    });
+    symbolToolbar.appendChild(b);
+  }
+}
+
+// Find & Replace + Go to line
+const findBtn = document.getElementById("find-btn");
+const findBar = document.getElementById("find-bar");
+const findInput = document.getElementById("find-input") as HTMLInputElement | null;
+const replaceInput = document.getElementById("replace-input") as HTMLInputElement | null;
+const findNextBtn = document.getElementById("find-next-btn");
+const replaceOneBtn = document.getElementById("replace-one-btn");
+const replaceAllBtn = document.getElementById("replace-all-btn");
+const gotoLineInput = document.getElementById("goto-line-input") as HTMLInputElement | null;
+const gotoLineBtn = document.getElementById("goto-line-btn");
+const findCloseBtn = document.getElementById("find-close-btn");
+
+const openFindBar = (focusReplace = false): void => {
+  findBar?.classList.remove("d-none");
+  if (focusReplace) replaceInput?.focus();
+  else findInput?.focus();
+};
+findBtn?.addEventListener("click", () => openFindBar(false));
+findCloseBtn?.addEventListener("click", () => findBar?.classList.add("d-none"));
+findNextBtn?.addEventListener("click", () => {
+  const needle = findInput?.value ?? "";
+  if (!needle) return;
+  let idx = editor.value.indexOf(needle, editor.selectionEnd);
+  if (idx === -1) idx = editor.value.indexOf(needle, 0);
+  if (idx >= 0) {
+    editor.focus();
+    editor.setSelectionRange(idx, idx + needle.length);
+  }
+});
+replaceOneBtn?.addEventListener("click", () => {
+  const needle = findInput?.value ?? "";
+  if (!needle) return;
+  const rep = replaceInput?.value ?? "";
+  const sel = editor.value.slice(editor.selectionStart, editor.selectionEnd);
+  if (sel === needle) {
+    const start = editor.selectionStart;
+    editor.value = editor.value.slice(0, start) + rep + editor.value.slice(editor.selectionEnd);
+    editor.setSelectionRange(start, start + rep.length);
+    editor.dispatchEvent(new Event("input"));
+  } else {
+    findNextBtn?.click();
+  }
+});
+replaceAllBtn?.addEventListener("click", () => {
+  const needle = findInput?.value ?? "";
+  if (!needle) return;
+  const rep = replaceInput?.value ?? "";
+  editor.value = editor.value.split(needle).join(rep);
+  editor.dispatchEvent(new Event("input"));
+});
+gotoLineBtn?.addEventListener("click", () => {
+  const ln = Math.max(1, Number(gotoLineInput?.value ?? 1) || 1);
+  const lines = editor.value.split("\n");
+  let offset = 0;
+  for (let i = 0; i < Math.min(ln - 1, lines.length - 1); i++) offset += lines[i].length + 1;
+  editor.focus();
+  editor.setSelectionRange(offset, offset);
+});
+
+// Autocomplete & hover tooltip
+const acPopup = document.getElementById("autocomplete-popup");
+const hoverTooltip = document.getElementById("hover-tooltip");
+
+function hideAutocomplete(): void {
+  acPopup?.classList.add("d-none");
+}
+
+function applyAutocompleteItem(item: AutocompleteItem): void {
+  const cursor = editor.selectionStart;
+  let start = cursor;
+  while (start > 0 && /[A-Za-z0-9]/.test(editor.value[start - 1])) start--;
+  let updated = editor.value.slice(0, start) + item.insertText + editor.value.slice(cursor);
+  let nextCursor = start + item.insertText.length;
+  if (item.group && !new RegExp(`^use\\s+.*\\b(${item.group}|all)\\b`, "m").test(updated)) {
+    if (window.confirm(`'${item.label}' needs 'use ${item.group}' at the top of your program. Add it now?`)) {
+      const header = `use ${item.group}\n`;
+      updated = header + updated;
+      nextCursor += header.length;
+    }
+  }
+  editor.value = updated;
+  editor.setSelectionRange(nextCursor, nextCursor);
+  hideAutocomplete();
+  editor.dispatchEvent(new Event("input"));
+  editor.focus();
+}
+
+function updateAutocomplete(): void {
+  if (!acPopup || editor.value.length > 150_000) { hideAutocomplete(); return; }
+  const items = getAutocompleteSuggestions(editor.value, editor.selectionStart);
+  if (items.length === 0) { hideAutocomplete(); return; }
+  const frag = document.createDocumentFragment();
+  items.forEach((it, idx) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = idx === 0 ? "autocomplete-item active" : "autocomplete-item";
+    const left = document.createElement("span");
+    left.textContent = it.label;
+    const right = document.createElement("span");
+    right.className = "opacity-75 small";
+    right.textContent = it.group ? `use ${it.group}` : it.kind;
+    b.append(left, right);
+    b.addEventListener("mousedown", (ev) => {
+      ev.preventDefault();
+      applyAutocompleteItem(it);
+    });
+    frag.appendChild(b);
+  });
+  acPopup.replaceChildren(frag);
+  acPopup.classList.remove("d-none");
+}
+
+function updateHoverTip(): void {
+  if (!hoverTooltip || editor.value.length > 150_000) return;
+  const info = getHoverInfo(editor.value, editor.selectionStart);
+  if (!info) { hoverTooltip.classList.add("d-none"); return; }
+  hoverTooltip.textContent = `${info.title}: ${info.description}`;
+  hoverTooltip.classList.remove("d-none");
+}
+
+editor.addEventListener("keydown", (event: KeyboardEvent) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && !event.shiftKey) {
+    event.preventDefault();
+    openFindBar(false);
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "h") {
+    event.preventDefault();
+    openFindBar(true);
+    return;
+  }
+  if (event.key === "Escape") {
+    hideAutocomplete();
+    return;
+  }
+  if (event.key === "Tab") {
+    event.preventDefault();
+    const indent = " ".repeat(currentSettings.tabSize);
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    if (start !== end) {
+      const sel = editor.value.slice(start, end);
+      const next = event.shiftKey
+        ? sel.split("\n").map((l) => (l.startsWith(indent) ? l.slice(indent.length) : l.replace(/^ {1,2}/, ""))).join("\n")
+        : sel.split("\n").map((l) => indent + l).join("\n");
+      editor.value = editor.value.slice(0, start) + next + editor.value.slice(end);
+      editor.setSelectionRange(start, start + next.length);
+    } else {
+      editor.value = editor.value.slice(0, start) + indent + editor.value.slice(end);
+      editor.setSelectionRange(start + indent.length, start + indent.length);
+    }
+    editor.dispatchEvent(new Event("input"));
+    return;
+  }
+  if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
+    event.preventDefault();
+    const res = handleSmartIndentEnter(editor.value, editor.selectionStart, currentSettings.tabSize);
+    editor.value = res.text;
+    editor.setSelectionRange(res.cursor, res.cursor);
+    hideAutocomplete();
+    editor.dispatchEvent(new Event("input"));
+    return;
+  }
+  const start = editor.selectionStart;
+  const end = editor.selectionEnd;
+  const closers = new Set([")", "]", "}", '"', "'", "`"]);
+  if (start === end && closers.has(event.key) && editor.value[start] === event.key) {
+    event.preventDefault();
+    editor.setSelectionRange(start + 1, start + 1);
+    return;
+  }
+  if (Object.prototype.hasOwnProperty.call(AUTO_CLOSE_PAIRS, event.key) && !event.ctrlKey && !event.metaKey) {
+    const close = AUTO_CLOSE_PAIRS[event.key];
+    event.preventDefault();
+    const sel = editor.value.slice(start, end);
+    editor.value = editor.value.slice(0, start) + event.key + sel + close + editor.value.slice(end);
+    editor.setSelectionRange(start + 1, end + 1);
+    editor.dispatchEvent(new Event("input"));
+    return;
+  }
+});
+
+editor.addEventListener("input", () => {
+  // Auto-close <-- comment
+  const pos = editor.selectionStart;
+  if (editor.value.slice(pos - 3, pos) === "<--" && editor.value.slice(pos, pos + 3) !== "-->") {
+    editor.value = editor.value.slice(0, pos) + "  -->" + editor.value.slice(pos);
+    editor.setSelectionRange(pos + 1, pos + 1);
+  }
+  updateAutocomplete();
+  updateHoverTip();
+  if (warnTimer !== null) window.clearTimeout(warnTimer);
+  warnTimer = window.setTimeout(refreshWarnings, 350);
+});
+editor.addEventListener("keyup", updateHoverTip);
+editor.addEventListener("click", () => { updateHoverTip(); hideAutocomplete(); });
+editor.addEventListener("blur", () => window.setTimeout(hideAutocomplete, 150));
+
+// Project export / import (.json bundle)
+const exportProjBtn = document.getElementById("export-project-btn");
+const importProjBtn = document.getElementById("import-project-btn");
+const importProjInput = document.getElementById("import-project-input") as HTMLInputElement | null;
+
+exportProjBtn?.addEventListener("click", () => {
+  const includeSaved = window.confirm("Include browser saved data (use storage) in this project bundle?");
+  const savedData: Record<string, string> = {};
+  if (includeSaved) {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(ARIOS_DATA_PREFIX)) savedData[k.slice(ARIOS_DATA_PREFIX.length)] = localStorage.getItem(k) ?? "";
+    }
+  }
+  const bundle = {
+    format: "arios-project-v20",
+    version: "20.0.0",
+    fileName: fileNameInput.value || "program.ars",
+    code: editor.value,
+    settings: currentSettings,
+    savedData,
+  };
+  const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${(fileNameInput.value || "program").replace(/\.ars$/i, "")}.arios.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+importProjBtn?.addEventListener("click", () => importProjInput?.click());
+importProjInput?.addEventListener("change", () => {
+  const f = importProjInput.files?.[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(String(reader.result)) as { code?: string; fileName?: string; settings?: EditorSettings; savedData?: Record<string, string> };
+      if (typeof data.code !== "string") throw new Error("Missing 'code' in project bundle.");
+      editor.value = data.code;
+      if (data.fileName) fileNameInput.value = data.fileName;
+      if (data.settings) applyEditorSettings(data.settings);
+      if (data.savedData) {
+        for (const [k, v] of Object.entries(data.savedData)) localStorage.setItem(ARIOS_DATA_PREFIX + k, v);
+        renderSavedDataViewer();
+      }
+      editor.dispatchEvent(new Event("input"));
+      showFileNotice("Project loaded. Review the code before clicking Run.");
+    } catch (err) {
+      showFileNotice(`Could not load project file: ${err instanceof Error ? err.message : "invalid JSON"}`);
+    }
+    importProjInput.value = "";
+  };
+  reader.readAsText(f);
+});
+
+// Welcome Tour (4 steps, skippable)
+const TOUR_STEPS = [
+  { title: "1. The Code Editor", body: "Write Arios code here. It highlights syntax, auto-closes brackets, shows warnings, and stays fast even on huge programs." },
+  { title: "2. Run & Step", body: "Click Run (or press Ctrl+Enter) to run safely in a background worker. Use Step to pause line-by-line, or Stop anytime." },
+  { title: "3. Output & Media", body: "Text output, input prompts, charts, canvas drawings, sound controls, and interactive forms appear in the Output panel." },
+  { title: "4. Help Bot & Docs", body: "Stuck? Open Help Bot to search keywords in plain English, or visit the Help menu for Getting Started, Cheat Sheet, Gallery, and Known Limits." },
+];
+let tourIdx = 0;
+const tourModalEl = document.getElementById("tour-modal");
+const tourStepBadge = document.getElementById("tour-step-badge");
+const tourStepTitle = document.getElementById("tour-step-title");
+const tourStepBody = document.getElementById("tour-step-body");
+const tourNextBtn = document.getElementById("tour-next-btn");
+const tourModal = tourModalEl ? new Modal(tourModalEl) : null;
+
+const showTourStep = (): void => {
+  const st = TOUR_STEPS[tourIdx];
+  if (!st || !tourStepBadge || !tourStepTitle || !tourStepBody || !tourNextBtn) return;
+  tourStepBadge.textContent = `Step ${tourIdx + 1} of ${TOUR_STEPS.length}`;
+  tourStepTitle.textContent = st.title;
+  tourStepBody.textContent = st.body;
+  tourNextBtn.textContent = tourIdx === TOUR_STEPS.length - 1 ? "Finish" : "Next";
+};
+tourNextBtn?.addEventListener("click", () => {
+  if (tourIdx < TOUR_STEPS.length - 1) { tourIdx++; showTourStep(); }
+  else { localStorage.setItem(TOUR_DONE_KEY, "1"); tourModal?.hide(); }
+});
+document.getElementById("tour-skip-btn")?.addEventListener("click", () => localStorage.setItem(TOUR_DONE_KEY, "1"));
+document.getElementById("open-tour-btn")?.addEventListener("click", () => { tourIdx = 0; showTourStep(); tourModal?.show(); });
+
+// What's New modal + Help menu buttons
+const whatsNewEl = document.getElementById("whatsnew-modal");
+const whatsNewModal = whatsNewEl ? new Modal(whatsNewEl) : null;
+document.getElementById("open-whatsnew-btn")?.addEventListener("click", () => whatsNewModal?.show());
+document.getElementById("report-bug-btn")?.addEventListener("click", () => void copyBugReport("Manual report"));
+document.getElementById("about-btn")?.addEventListener("click", () =>
+  window.alert("Arios (.ars) v20.0.0\nA friendly browser programming language running offline in a Web Worker.\nNo backend, no dynamic code execution, no tracking."),
+);
+
+applyEditorSettings(currentSettings);
+
+// PWA Service Worker + Update Available banner
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").then((reg) => {
+      const banner = document.getElementById("update-banner");
+      const reloadBtn = document.getElementById("reload-update-btn");
+      reg.addEventListener("updatefound", () => {
+        const nw = reg.installing;
+        nw?.addEventListener("statechange", () => {
+          if (nw.state === "installed" && navigator.serviceWorker.controller) {
+            banner?.classList.remove("d-none");
+            reloadBtn?.addEventListener("click", () => {
+              nw.postMessage({ type: "SKIP_WAITING" });
+              window.location.reload();
+            });
+          }
+        });
+      });
+    }).catch(() => {
+      // Offline / dev server without SW support
+    });
+  });
+}
+
 // Startup
 function bootstrapApp(): void {
+  const params = new URLSearchParams(window.location.search);
+  const isEmbed = params.get("embed") === "1";
+  if (isEmbed) {
+    document.body.classList.add("embed-mode");
+    if (params.get("readonly") === "1") editor.readOnly = true;
+    const h = Number(params.get("height"));
+    if (h >= 180 && h <= 1200) {
+      document.querySelectorAll<HTMLElement>(".editor-wrapper, .output-panel").forEach((el) => {
+        el.style.minHeight = `${h}px`;
+        el.style.maxHeight = `${h}px`;
+      });
+    }
+  }
+
+  const exampleParam = params.get("example");
+  if (exampleParam && Object.prototype.hasOwnProperty.call(EXAMPLES, exampleParam)) {
+    loadExample(exampleParam);
+    refreshWarnings();
+    return;
+  }
+
   const hash = window.location.hash || "";
   sharedNotice.classList.add("d-none");
 
@@ -1331,6 +1842,7 @@ function bootstrapApp(): void {
       updateLineNumbers();
       renderHighlightedCode(editor.value, highlightLayer);
       renderStatusIdle();
+      refreshWarnings();
       return;
     } catch {
       renderError({
@@ -1367,6 +1879,7 @@ function bootstrapApp(): void {
         renderHighlightedCode(editor.value, highlightLayer);
         renderStatusIdle();
         showFileNotice("Tutorial example loaded. Click Run to try it!");
+        refreshWarnings();
         return;
       }
     } catch {
@@ -1387,8 +1900,20 @@ function bootstrapApp(): void {
     renderHighlightedCode(editor.value, highlightLayer);
     renderStatusIdle();
   } else {
-    loadExample("wordCounter");
-    startExecution(false);
+    loadExample("v20BackticksDemo");
+    if (!isEmbed) startExecution(false);
+  }
+  refreshWarnings();
+
+  if (!isEmbed) {
+    if (!localStorage.getItem(TOUR_DONE_KEY)) {
+      tourIdx = 0;
+      showTourStep();
+      tourModal?.show();
+    } else if (!localStorage.getItem(WHATSNEW_KEY)) {
+      localStorage.setItem(WHATSNEW_KEY, "1");
+      whatsNewModal?.show();
+    }
   }
 }
 

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Printable complete Arios (.ars) keyword reference." />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <title>Keyword Reference — Arios (.ars)</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body class="bg-white">
+  <header class="border-bottom py-3 d-print-none bg-body-tertiary">
+    <div class="container d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div>
+        <h1 class="h4 mb-0 fw-bold">Arios Keyword Reference</h1>
+        <p class="text-body-secondary small mb-0">Every core and group keyword with syntax and examples.</p>
+      </div>
+      <div class="d-flex gap-2">
+        <button id="print-btn" type="button" class="btn btn-primary btn-sm">Print</button>
+        <a href="cheatsheet.html" class="btn btn-outline-secondary btn-sm">Cheat Sheet</a>
+        <a href="index.html" class="btn btn-outline-secondary btn-sm">Playground</a>
+      </div>
+    </div>
+  </header>
+  <main class="container py-3">
+    <input id="ref-search" type="search" class="form-control form-control-sm mb-3 d-print-none" placeholder="Filter keywords..." aria-label="Filter keywords" />
+    <div id="ref-list" class="d-flex flex-column gap-3"></div>
+  </main>
+  <script type="module" src="/src/ui/reference.ts"></script>
+</body>
+</html>

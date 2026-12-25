@@ -597,6 +597,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
   }
 
   function bindDestructure(target: DestructureTarget, val: RuntimeValue, scope: Scope, line: number): void {
+    if (target.kind === "ignore") return;
     if (target.kind === "var" || target.kind === "rest") {
       writeVariable(scope, target.name, cloneValue(val), { line });
       return;
@@ -661,6 +662,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
   }
 
   async function matchPattern(pat: PatternNode, val: RuntimeValue, outerScope: Scope, boundScope: Scope, line: number): Promise<boolean> {
+    if (pat.kind === "ignore") return true;
     if (pat.kind === "value") {
       return valuesEqual(val, await evalExpr(pat.expr, outerScope));
     }
@@ -888,7 +890,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         const w = specs.length === 1 ? "argument" : "arguments";
         throw new LanguageError(`Function '${fn.name}' expects ${specs.length} ${w} (missing '${spec.name}').`, line, "Evaluator");
       }
-      writeVariable(localScope, spec.name, argVal, { line, forceLocal: true });
+      if (spec.name !== "_") writeVariable(localScope, spec.name, argVal, { line, forceLocal: true });
     }
 
     if (posIdx < positionalArgs.length) {
@@ -1263,7 +1265,7 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         const w = specs.length === 1 ? "argument" : "arguments";
         throw new LanguageError(`Method '${label}' expects ${specs.length} ${w} (missing '${spec.name}').`, line, "Evaluator");
       }
-      writeVariable(localScope, spec.name, argVal, { line, forceLocal: true });
+      if (spec.name !== "_") writeVariable(localScope, spec.name, argVal, { line, forceLocal: true });
     }
 
     if (posIdx < positionalArgs.length) {
@@ -4089,7 +4091,19 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
         return BOOL_MODE.make(ok);
       }
 
+      case "TEMPLATE_STR": {
+        let out = "";
+        for (const part of node.parts) {
+          if (part.kind === "text") out += part.value;
+          else out += await formatValueForOutput(await evalExpr(part.node, scope), node.line);
+        }
+        return { type: "str", value: out, displayValue: out };
+      }
+
       case "VAR_REF": {
+        if (node.name === "_") {
+          throw new LanguageError("'_' is an ignore slot and can't be read. Give the value a name if you need to use it.", node.line, "Evaluator");
+        }
         const found = resolveLookupScope(scope, node.name);
         if (found) return cellToRuntimeValue(found);
         const cls = classRegistry.get(node.name);
@@ -5660,9 +5674,9 @@ export async function evaluateAsync(statements: StmtNode[], options: RunOptions 
             if (stmt.destructureTarget) {
               bindDestructure(stmt.destructureTarget, row.key, scope, stmt.line);
             } else {
-              writeVariable(scope, stmt.varName, cloneValue(row.key), { line: stmt.line });
-              if (stmt.valueVarName && row.value) writeVariable(scope, stmt.valueVarName, cloneValue(row.value), { line: stmt.line });
-              if (stmt.posVarName) writeVariable(scope, stmt.posVarName, { type: "int", value: idx + 1, displayValue: String(idx + 1) }, { line: stmt.line });
+              if (stmt.varName !== "_") writeVariable(scope, stmt.varName, cloneValue(row.key), { line: stmt.line });
+              if (stmt.valueVarName && stmt.valueVarName !== "_" && row.value) writeVariable(scope, stmt.valueVarName, cloneValue(row.value), { line: stmt.line });
+              if (stmt.posVarName && stmt.posVarName !== "_") writeVariable(scope, stmt.posVarName, { type: "int", value: idx + 1, displayValue: String(idx + 1) }, { line: stmt.line });
             }
             const signal = await execBlock(stmt.body, scope, isImport);
             if (signal) {
@@ -5834,20 +5848,32 @@ export async function runProgramAsync(sourceCode: string, options: RunOptions = 
         variables: [],
         functions: [],
         output: [],
-        error: { stage: err.stage, line: err.line, message: err.message, sourceLine: lines[err.line - 1] ?? "" },
+        error: {
+          stage: err.stage,
+          line: err.line,
+          column: err.column,
+          learnMoreKey: err.learnMoreKey,
+          message: err.message,
+          sourceLine: lines[err.line - 1] ?? "",
+        },
         statementCount: 0,
         elapsedMs: elapsed(),
         engineUsed,
       };
     }
-    const message = err instanceof Error ? err.message : "An unexpected error occurred.";
+    const detail = err instanceof Error ? err.message : "Unknown internal error.";
     return {
       ok: false,
       stopped: false,
       variables: [],
       functions: [],
       output: [],
-      error: { stage: "Runtime", line: 1, message, sourceLine: lines[0] ?? "" },
+      error: {
+        stage: "Runtime",
+        line: 1,
+        message: `Something went wrong inside Arios, not in your code. (${detail})`,
+        sourceLine: lines[0] ?? "",
+      },
       statementCount: 0,
       elapsedMs: elapsed(),
       engineUsed,

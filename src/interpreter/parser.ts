@@ -925,9 +925,11 @@ function createExpressionParser(
         throw new LanguageError(`Expected parameter name in inline function (got ${tokenLabel(p)}).`, openLine, "Parser");
       }
       const pName = String(advance().value);
-      validateCamelCase(pName, p.line, "parameter name", getActiveGroups());
-      if (seen.has(pName)) throw new LanguageError(`Duplicate parameter name '${pName}'.`, p.line, "Parser");
-      seen.add(pName);
+      if (pName !== "_") {
+        validateCamelCase(pName, p.line, "parameter name", getActiveGroups());
+        if (seen.has(pName)) throw new LanguageError(`Duplicate parameter name '${pName}'.`, p.line, "Parser");
+        seen.add(pName);
+      }
       let defaultExpr: ExprNode | undefined;
       if (!isRest && peek()?.type === "EQUALS") {
         advance();
@@ -1025,6 +1027,15 @@ function createExpressionParser(
     if (tok!.type === "STRING") {
       advance();
       return { type: "LITERAL", dataType: "str", value: String(tok!.value), raw: String(tok!.value), line: tok!.line };
+    }
+    if (tok!.type === "TEMPLATE_STRING") {
+      advance();
+      const parts = (tok!.parts ?? []).map((p) =>
+        p.kind === "text"
+          ? { kind: "text" as const, value: p.value }
+          : { kind: "expr" as const, node: parseSubExpression(p.raw, p.line, getInsideFail(), getActiveGroups(), getInsideClass ? getInsideClass() : false) },
+      );
+      return { type: "TEMPLATE_STR", parts, line: tok!.line };
     }
 
     if (tok!.type === "BOOL") {
@@ -2464,7 +2475,7 @@ function createExpressionParser(
   function isPhraseStartToken(tok: Token | null): boolean {
     if (!tok) return false;
     if (tok.type === "LBRACKET") return Boolean(tok.spaceBefore);
-    if (tok.type === "LBRACE" || tok.type === "STRING" || tok.type === "INT" || tok.type === "FLOAT" || tok.type === "BOOL") {
+    if (tok.type === "LBRACE" || tok.type === "STRING" || tok.type === "TEMPLATE_STRING" || tok.type === "INT" || tok.type === "FLOAT" || tok.type === "BOOL") {
       return true;
     }
     if (tok.type === "MINUS" || tok.type === "PLUS") return Boolean(tok.spaceBefore);
@@ -2534,6 +2545,15 @@ function createExpressionParser(
     if (token!.type === "STRING") {
       advance();
       return { type: "LITERAL", dataType: "str", value: String(token!.value), raw: String(token!.value), line: token!.line };
+    }
+    if (token!.type === "TEMPLATE_STRING") {
+      advance();
+      const parts = (token!.parts ?? []).map((p) =>
+        p.kind === "text"
+          ? { kind: "text" as const, value: p.value }
+          : { kind: "expr" as const, node: parseSubExpression(p.raw, p.line, getInsideFail(), getActiveGroups(), getInsideClass ? getInsideClass() : false) },
+      );
+      return { type: "TEMPLATE_STR", parts, line: token!.line };
     }
     if (token!.type === "ERROR_KW") {
       if (!getInsideFail()) {
@@ -2636,7 +2656,7 @@ function createExpressionParser(
         );
       }
       if (next1 && next1.type === "FAT_ARROW") {
-        validateCamelCase(word, line, "parameter name", getActiveGroups());
+        if (word !== "_") validateCamelCase(word, line, "parameter name", getActiveGroups());
         advance();
         advance();
         return { type: "LAMBDA", paramSpecs: [{ name: word }], body: parseLambdaBody(line), line };
@@ -2650,8 +2670,17 @@ function createExpressionParser(
       const kwExpr = tryParseKeywordExpression(word, line);
       if (kwExpr) return kwExpr;
 
+      if (word === "_") {
+        throw new LanguageError(
+          "'_' is an ignore slot and can't be read. Give the value a name (like 'x') if you need to use it.",
+          line,
+          "Parser",
+          "syntax",
+          token!.column,
+        );
+      }
       if (RESERVED_KEYWORDS.has(word)) {
-        throw new LanguageError(`'${word}' is a keyword and can't be used as a name.`, line, "Parser");
+        throw new LanguageError(`'${word}' is a keyword and can't be used as a name.`, line, "Parser", "syntax", token!.column);
       }
       advance();
       return { type: "VAR_REF", name: word, line };
@@ -3063,13 +3092,13 @@ export function parse(tokens: Token[]): StmtNode[] {
     ) {
       advance();
       const varName = String(advance().value);
-      validateCamelCase(varName, line, "loop variable");
+      if (varName !== "_") validateCamelCase(varName, line, "loop variable");
       let valueVarName: string | undefined;
       let posVarName: string | undefined;
       if (peek()?.type === "COMMA") {
         advance();
         valueVarName = String(advance().value);
-        validateCamelCase(valueVarName, line, "loop variable");
+        if (valueVarName !== "_") validateCamelCase(valueVarName, line, "loop variable");
       } else if (isIdent(peek(), "at")) {
         advance();
         expectIdent("position", "Expected 'position' in 'for each x at position i in [nums] do ...'.", line);
@@ -3078,7 +3107,7 @@ export function parse(tokens: Token[]): StmtNode[] {
           throw new LanguageError("Expected a position variable name after 'at position'.", line, "Parser");
         }
         posVarName = String(advance().value);
-        validateCamelCase(posVarName, line, "loop variable");
+        if (posVarName !== "_") validateCamelCase(posVarName, line, "loop variable");
       }
       if (!peek() || peek()!.type !== "IN") {
         throw new LanguageError(`Expected 'in' in 'for each' loop on line ${line}.`, line, "Parser");
@@ -3478,6 +3507,7 @@ export function parse(tokens: Token[]): StmtNode[] {
     }
     if (tok.type === "IDENTIFIER") {
       const name = String(advance().value);
+      if (name === "_") return { kind: "ignore" };
       validateCamelCase(name, tok.line, "variable name", activeGroups);
       return { kind: "var", name };
     }
@@ -3550,6 +3580,7 @@ export function parse(tokens: Token[]): StmtNode[] {
     }
     if (tok.type === "IDENTIFIER" && (peek(1)?.type === "THEN" || peek(1)?.type === "AND" || peek(1)?.type === "COMMA" || peek(1)?.type === "RBRACKET" || peek(1)?.type === "RBRACE")) {
       const name = String(advance().value);
+      if (name === "_") return { kind: "ignore" };
       validateCamelCase(name, tok.line, "variable name", activeGroups);
       let guard: ExprNode | undefined;
       if (peek()?.type === "AND") {
@@ -3913,15 +3944,29 @@ export function parse(tokens: Token[]): StmtNode[] {
     };
 
     const parseClassOrTraitMembers = (ownerLabel: string, openLine: number): ClassMemberAst[] => {
-      if (!peek() || peek()!.type !== "LBRACE") {
-        throw new LanguageError(`Expected '{' to open ${ownerLabel}.`, openLine, "Parser");
+      const oneLineMode = peek()?.type !== "LBRACE";
+      if (oneLineMode) {
+        if (!peek() || peek()!.type === "NEWLINE" || peek()!.type === "SEMICOLON") {
+          throw new LanguageError(
+            `Empty ${ownerLabel}. Add members on the same line (like 'has name, age') or write ${ownerLabel} with { }.`,
+            openLine,
+            "Parser",
+          );
+        }
+      } else {
+        advance();
+        skipSeparators();
       }
-      advance();
-      skipSeparators();
       const members: ClassMemberAst[] = [];
       classDepth++;
       try {
-        while (peek() && peek()!.type !== "RBRACE") {
+        while (peek()) {
+          if (oneLineMode) {
+            if (peek()!.type === "NEWLINE") break;
+            if (peek()!.type === "SEMICOLON") { advance(); continue; }
+          } else {
+            if (peek()!.type === "RBRACE") break;
+          }
           const mTok = peek()!;
           const mLine = mTok.line;
           let hidden = false;
@@ -3953,6 +3998,15 @@ export function parse(tokens: Token[]): StmtNode[] {
               if (peek()?.type === "COMMA") { advance(); continue; }
               break;
             }
+            if (oneLineMode) {
+              if (peek()?.type === "SEMICOLON") { advance(); continue; }
+              if (peek()?.type === "NEWLINE" || !peek()) break;
+              throw new LanguageError(
+                `A one-line class ends each member at ';'. Separate members with ';' or write ${ownerLabel} with { }.`,
+                peek()!.line,
+                "Parser",
+              );
+            }
             skipSeparators();
             continue;
           }
@@ -3964,6 +4018,15 @@ export function parse(tokens: Token[]): StmtNode[] {
             advance(); // '='
             const defaultExpr = parseExpression(fTok.line);
             members.push({ kind: "field", hidden, shared: true, fieldName, defaultExpr, line: fTok.line });
+            if (oneLineMode) {
+              if (peek()?.type === "SEMICOLON") { advance(); continue; }
+              if (peek()?.type === "NEWLINE" || !peek()) break;
+              throw new LanguageError(
+                `A one-line class ends each member at ';'. Separate members with ';' or write ${ownerLabel} with { }.`,
+                peek()!.line,
+                "Parser",
+              );
+            }
             skipSeparators();
             continue;
           }
@@ -3975,6 +4038,15 @@ export function parse(tokens: Token[]): StmtNode[] {
             const methodName = String(advance().value);
             const { params } = parseMemberParamList(methodName, mLine);
             members.push({ kind: "mustHave", methodName, paramCount: params.length, line: mLine });
+            if (oneLineMode) {
+              if (peek()?.type === "SEMICOLON") { advance(); continue; }
+              if (peek()?.type === "NEWLINE" || !peek()) break;
+              throw new LanguageError(
+                `A one-line class ends each member at ';'. Separate members with ';' or write ${ownerLabel} with { }.`,
+                peek()!.line,
+                "Parser",
+              );
+            }
             skipSeparators();
             continue;
           }
@@ -3982,6 +4054,13 @@ export function parse(tokens: Token[]): StmtNode[] {
           const parseMemberBodyAfterEquals = (label: string, bLine: number): StmtNode[] => {
             const p0 = peek();
             if (p0?.type === "LBRACE") {
+              if (oneLineMode) {
+                throw new LanguageError(
+                  `A one-line class ends each member at ;. For a method with several statements, write the class with { }.`,
+                  p0.line,
+                  "Parser",
+                );
+              }
               return parseBracedBlock(label, true, false);
             }
             const isStmtOneLiner =
@@ -4020,6 +4099,33 @@ export function parse(tokens: Token[]): StmtNode[] {
             return [{ type: "RETURN", valueNode: parseExpression(bLine), line: bLine }];
           };
 
+          const finishMember = (mName: string): boolean => {
+            if (!oneLineMode) { skipSeparators(); return false; }
+            if (peek()?.type === "SEMICOLON") {
+              advance();
+              // Detect a likely multi-statement method continuation after ';'
+              const nx = peek();
+              if (
+                nx &&
+                nx.type !== "NEWLINE" &&
+                (isIdent(nx, "my") || nx.type === "PUT_TEMPLATE" || nx.type === "RETURN" || isIdent(nx, "raise"))
+              ) {
+                throw new LanguageError(
+                  `A one-line class ends each member at ;. For a method with several statements (like '${mName}'), write the class with { }.`,
+                  nx.line,
+                  "Parser",
+                );
+              }
+              return false;
+            }
+            if (!peek() || peek()!.type === "NEWLINE") return true;
+            throw new LanguageError(
+              `A one-line class ends each member at ;. For a method with several statements, write the class with { }.`,
+              peek()!.line,
+              "Parser",
+            );
+          };
+
           if (isIdent(peek(), "when")) {
             advance();
             let hookName: keyof HookMap | null = null;
@@ -4042,13 +4148,19 @@ export function parse(tokens: Token[]): StmtNode[] {
             if (peek()?.type === "EQUALS") {
               advance();
               body = parseMemberBodyAfterEquals(`when ${hookName}`, mLine);
-            } else if (peek()?.type === "LBRACE") {
+            } else if (!oneLineMode && peek()?.type === "LBRACE") {
               body = parseBracedBlock(`when ${hookName}`, true, false);
             } else {
-              throw new LanguageError(`Expected '=' or '{' for 'when ${hookName}'.`, mLine, "Parser");
+              throw new LanguageError(
+                oneLineMode
+                  ? `Expected '=' for one-line 'when ${hookName}(...)'. Example: when created(name) = my name = name`
+                  : `Expected '=' or '{' for 'when ${hookName}'.`,
+                mLine,
+                "Parser",
+              );
             }
             members.push({ kind: "hook", hookName, params, paramSpecs, body, line: mLine });
-            skipSeparators();
+            if (finishMember(`when ${hookName}`)) break;
             continue;
           }
 
@@ -4063,10 +4175,17 @@ export function parse(tokens: Token[]): StmtNode[] {
             advance();
             const body = parseMemberBodyAfterEquals(`method '${methodName}'`, nameTok.line);
             members.push({ kind: "method", hidden, shared, cached, methodName, params, paramSpecs, body, isGenerator: hasYield(body), line: nameTok.line });
-            skipSeparators();
+            if (finishMember(methodName)) break;
             continue;
           }
 
+          if (oneLineMode) {
+            throw new LanguageError(
+              `Invalid member ${tokenLabel(peek())} in one-line ${ownerLabel}. Valid members: 'has', 'hidden has', 'shared', 'must have', 'when ...', and methods.`,
+              mLine,
+              "Parser",
+            );
+          }
           throw new LanguageError(
             `Only 'has', 'when', 'shared', 'hidden', 'must have', and methods are allowed inside ${ownerLabel} (found ${tokenLabel(peek())}).`,
             mLine,
@@ -4076,10 +4195,12 @@ export function parse(tokens: Token[]): StmtNode[] {
       } finally {
         classDepth--;
       }
-      if (!peek() || peek()!.type !== "RBRACE") {
-        throw new LanguageError(`Missing closing '}' for ${ownerLabel} started on line ${openLine}.`, openLine, "Parser");
+      if (!oneLineMode) {
+        if (!peek() || peek()!.type !== "RBRACE") {
+          throw new LanguageError(`Missing closing '}' for ${ownerLabel} started on line ${openLine}.`, openLine, "Parser");
+        }
+        advance();
       }
-      advance();
       return members;
     };
 

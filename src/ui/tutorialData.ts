@@ -729,4 +729,40 @@ novel = new Book("Odyssey", 420)
 put Dict pages: [info["pages"]]
 put Novel long? [ask [novel] for isLong()]`,
   },
+  // --- v20 Usability & Stability Lessons ---
+  {
+    id: "v20-put-quotes-backticks",
+    title: "put vs \"quotes\" vs `backticks` (v20)",
+    explanation:
+      "Use 'put' when printing directly (no quotes needed, [expr] fills in). Plain \"quotes\" keep text exact without filling in [ ]. Backticks `text [expr]` fill in [expressions] anywhere — inside assignments, return values, raise messages, and when printed() hooks.",
+    code: `user = "Asha"
+put Hello [user]!
+plain = "Plain [user] stays literal"
+greeting = \`Filled [user] works anywhere!\`
+put [plain]
+put [greeting]`,
+  },
+  {
+    id: "v20-underscores-ignore",
+    title: "Digit Separators & the _ Ignore Slot (v20)",
+    explanation:
+      "Add underscores between digits to make big numbers readable (1_000_000, 3.141_592). Use standalone _ when you want to ignore a value in assignments, loops, destructuring, inline functions, or choose patterns.",
+    code: `million = 1_000_000
+a, _ = 10, 20
+[_, mid] = [7, 9]
+hits = 0
+for each _ in [[1, 2, 3]] do hits++
+put [million] [a] [mid] [hits]`,
+  },
+  {
+    id: "v20-oneline-classes",
+    title: "One-Line Classes & Traits (v20)",
+    explanation:
+      "For short classes and traits, skip the braces and write members on one line separated by ';'. Use braces { } whenever a method needs more than one statement.",
+    code: `class Student has name, grade ; when printed() = \`[my name]: [my grade]\`
+trait Swim swim() = put [my name] swims
+class Duck can Swim has name ; when created(name) = my name = name
+put [new Student("Leo", "A")]
+ask [new Duck("Donald")] to swim`,
+  },
 ];

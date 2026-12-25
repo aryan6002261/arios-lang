@@ -6,8 +6,10 @@ export type ErrorStage = "Lexer" | "Parser" | "Evaluator" | "Runtime";
 export interface ErrorInfo {
   stage: ErrorStage;
   line: number;
+  column?: number;
   message: string;
   sourceLine: string;
+  learnMoreKey?: string;
 }
 
 export type TokenType =
@@ -75,6 +77,7 @@ export type TokenType =
   | "DOT"
   | "NEWLINE"
   | "STRING"
+  | "TEMPLATE_STRING"
   | "INT"
   | "FLOAT"
   | "IDENTIFIER"
@@ -91,6 +94,7 @@ export interface Token {
   value: string | number | boolean;
   raw?: string;
   line: number;
+  column?: number;
   spaceBefore?: boolean;
   spaceAfter?: boolean;
   target?: string;
@@ -605,18 +609,21 @@ export type ExprNode =
   | { type: "FIELDS_OF"; target: ExprNode; line: number }
   | { type: "IS_A_CHECK"; target: ExprNode; typeName: string; negated: boolean; line: number }
   | { type: "CAN_TRAIT_CHECK"; target: ExprNode; traitName: string; line: number }
+  | { type: "TEMPLATE_STR"; parts: CompiledPutPart[]; line: number }
   | { type: "CALL"; name: string; callee?: ExprNode; args: ExprNode[]; callArgs?: CallArg[]; line: number };
 
 export type MutationTargetNode = Extract<ExprNode, { type: "VAR_REF" | "INDEX" }>;
 
 export type DestructureTarget =
   | { kind: "var"; name: string }
+  | { kind: "ignore" }
   | { kind: "rest"; name: string }
   | { kind: "list"; items: DestructureTarget[] }
   | { kind: "dict"; keys: string[] };
 
 export type PatternNode =
   | { kind: "value"; expr: ExprNode }
+  | { kind: "ignore" }
   | { kind: "type"; typeName: DeclaredType | "nothing" }
   | { kind: "bind"; name: string; guard?: ExprNode }
   | { kind: "list"; items: PatternNode[]; restName?: string }

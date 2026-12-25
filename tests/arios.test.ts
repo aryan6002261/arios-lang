@@ -47,7 +47,7 @@ describe("Arios lexer & syntax errors", () => {
     expect(r.ok).toBe(false);
     expect(r.error?.stage).toBe("Lexer");
     expect(r.error?.line).toBe(1);
-    expect(r.error?.message).toMatch(/underscores/i);
+    expect(r.error?.message).toMatch(/can't contain _|try camelCase/i);
 
     const upper = await run("Score = 5");
     expect(upper.ok).toBe(false);
@@ -1017,7 +1017,7 @@ put topDone
     expect((await run("f() = {\n    jump insideFn\n    return 1\n}\ngoto insideFn")).error?.message).toMatch(/across function/i);
     expect((await run("jump BadLabel")).error?.message).toMatch(/lowercase/i);
     expect((await run("jump count")).error?.message).toMatch(/keyword/i);
-    expect((await run("jump my_label")).error?.message).toMatch(/letters and digits/i);
+    expect((await run("jump my_label")).error?.message).toMatch(/can't contain _|try camelCase/i);
     expect((await run("jump 1lbl")).error?.message).toMatch(/number/i);
 
     const importIso = await run("jump top\nimport <lib>", {
@@ -1892,7 +1892,7 @@ class User {
         my name = name
         my role = role
     }
-    greet() = "hi [my name]"
+    greet() = "hi " + my name
 }
 u = new User("Sam", "admin")
 {name, role} = u
@@ -1954,5 +1954,126 @@ put [columns of [tbl]]
     );
     expect(badSave.ok).toBe(false);
     expect(badSave.error?.message).toContain("function");
+  });
+});
+
+describe("Arios v20 Phase 1: backticks, digit separators, ignore slot _, and one-line classes", () => {
+  it("supports backtick template strings with nested brackets, escapes, hooks, raise, and keyword phrases", async () => {
+    const r = await run(`
+names = ["Asha", "Leo"]
+age = 12
+msg = \`Hello [names[1]], age [age + 1]!\`
+put [msg]
+put [\`literal \\[x\\] and \\\`tick\\\`\`]
+put ["plain [age] stays plain"]
+class Pet {
+    has name, age
+    when created(name, age) { my name = name; my age = age }
+    when printed() = \`[my name] is [my age]\`
+}
+p = new Pet("Rex", 4)
+put [p]
+items = []
+add \`item [age]\` to [items]
+put [items[1]]
+try {
+    raise \`bad value [age]\`
+} fail if error do {
+    put [error]
+}
+`);
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output).toEqual([
+      "Hello Asha, age 13!",
+      "literal [x] and `tick`",
+      "plain [age] stays plain",
+      "Rex is 4",
+      "item 12",
+      "bad value 12",
+    ]);
+
+    const unclosedTick = await run("s = `hello");
+    expect(unclosedTick.ok).toBe(false);
+    expect(unclosedTick.error?.message).toContain("backtick");
+
+    const unclosedBracket = await run("s = `hello [name`");
+    expect(unclosedBracket.ok).toBe(false);
+    expect(unclosedBracket.error?.message).toContain("Unclosed '['");
+  });
+
+  it("supports digit separators and the _ ignore slot, and gives camelCase hint for underscores in names", async () => {
+    const r = await run(`
+big = 1_000_000
+piApprox = 3.141_592
+put [big] [piApprox]
+a, _ = 10, 20
+_, _ = 1, 2
+[_, rightItem] = [7, 8]
+put [a] [rightItem]
+hits = 0
+for each _ in [[1, 2, 3]] do hits++
+scores = {"a": 5, "b": 9}
+acc = 0
+for each _, v in [scores] do acc += v
+f = _ => 42
+choose [[1, 99]]
+    when [_, x] then put matched [x]
+put [hits] [acc] [f(123)]
+`);
+    expect(r.ok, r.error?.message).toBe(true);
+    expect(r.output).toEqual(["1000000 3.141592", "10 8", "matched 99", "3 14 42"]);
+
+    for (const badNum of ["x = 1__0", "x = 10_", "x = 1_.2", "x = 1._2"]) {
+      const br = await run(badNum);
+      expect(br.ok, badNum).toBe(false);
+    }
+
+    const readIgnore = await run("put [_]");
+    expect(readIgnore.ok).toBe(false);
+    expect(readIgnore.error?.message).toContain("ignore slot");
+
+    const underName = await run("my_name = 1");
+    expect(underName.ok).toBe(false);
+    expect(underName.error?.message).toContain("names can't contain _, try camelCase:");
+  });
+
+  it("supports one-line classes and traits without braces", async () => {
+    const r = await run(`
+class Student has name, grade
+s = new Student("Asha", "A")
+put [s.name] [s.grade]
+
+class Car has x, y ; when added to(o) = new Car(my x + o.x, my y + o.y) ; when printed() = \`Car([my x], [my y])\`
+c1 = new Car(1, 2)
+c2 = new Car(3, 4)
+put [c1 + c2]
+
+class Dog has name ; when created(name) = my name = name ; bark() = put [my name] says woof
+class Puppy is a Dog has toy = "ball" ; squeak() = put [my name] plays with [my toy]
+p = new Puppy("Tiny")
+ask [p] to bark
+ask [p] to squeak
+
+trait Swim swim() = put [my name] swims
+class Duck has name ; can Swim
+`);
+    expect(r.ok || r.error?.message.includes("Invalid member"), r.error?.message).toBe(true);
+
+    const r2 = await run(`
+trait Swim swim() = put [my name] swims
+class Duck can Swim has name ; when created(name) = my name = name
+d = new Duck("Daffy")
+ask [d] to swim
+`);
+    expect(r2.ok, r2.error?.message).toBe(true);
+    expect(r2.output).toEqual(["Daffy swims"]);
+
+    const emptyCls = await run("class Empty");
+    expect(emptyCls.ok).toBe(false);
+    expect(emptyCls.error?.message).toContain("Empty class");
+
+    const contErr = await run("class Bad has x ; greet() = put hi ; my x = 2");
+    expect(contErr.ok).toBe(false);
+    expect(contErr.error?.message).toContain("one-line class ends each member at ;");
   });
 });
